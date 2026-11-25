@@ -88,23 +88,35 @@ test("[MATERIAL] Download FTO Report for block", async ({ page }) => {
   // Click on material radio button
   await page.locator('input[type="radio"][value="M"]').check();
 
-  // Wait for the FTO table
-  await expect(page.locator("text=FTO Generated at Block Level")).toBeVisible({
-    timeout: 120000,
-  });
+  // Locate the "FTO Generated at Block Level" heading and the report table that follows it
+  const blockLevelHeading = page
+    .locator("text=FTO Generated at Block Level")
+    .last();
+  await expect(blockLevelHeading).toBeVisible({ timeout: 120000 });
 
-  // Find row containing blockName
-  const blockNameRow = page.locator("tr").filter({
-    hasText: targetBlockName,
-  });
+  const blockLevelTable = blockLevelHeading.locator(
+    "xpath=following::table[1]",
+  );
+  const blockNameRow = blockLevelTable
+    .locator("tr")
+    .filter({
+      hasText: targetBlockName,
+    })
+    .first();
 
-  // 2nd Signatory cell reference (Row -> 5th cell/td index)
+  await expect(blockNameRow).toBeVisible({ timeout: 120000 });
+
+  // 2nd Signatory -> No. of Signed FTO is td index 5 in the Block-level table
   const secondSignatoryCell = blockNameRow.locator("td").nth(5);
-
-  // Check if an anchor tag exists specifically inside this cell
   const secondSignatorySignedFtoLink = secondSignatoryCell.locator("a");
-  const linkCount = await secondSignatorySignedFtoLink.count();
 
+  // Wait briefly in case the radio-button ("M") ASP.NET postback is still re-rendering the table
+  await secondSignatoryCell
+    .locator("a")
+    .waitFor({ state: "attached", timeout: 15000 })
+    .catch(() => {});
+
+  const linkCount = await secondSignatorySignedFtoLink.count();
   logger.debug(`Found ${linkCount} anchor tag(s) in the 2nd Signatory cell.`);
 
   if (linkCount === 0) {

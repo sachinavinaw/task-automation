@@ -15,8 +15,6 @@ export const FINACIAL_YEAR = {
 };
 
 export const BLOCK_NAME = {
-  NAUTAN: "NAUTAN",
-  CHANPATIA: "CHANPATIA",
   BAGAHA_I: "BAGAHA-I",
   BAGAHA_II: "BAGAHA-II",
   BAIRIA: "BAIRIA",

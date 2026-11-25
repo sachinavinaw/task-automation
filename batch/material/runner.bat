@@ -21,19 +21,19 @@ echo NODE_DIR is set to: %NODE_DIR%
 echo.
 echo MATERIAL FTO Report Automation Script
 
-@REM  echo ==================================================
-@REM  echo Step-1: Create FTO_Report.xlsx by block name
-@REM  echo ==================================================
-@REM  echo.
+echo ==================================================
+echo Step-1: Create FTO_Report.xlsx by block name
+echo ==================================================
+echo.
 
-@REM  :: Use --% to disable cmd.exe parsing so the quoted grep pattern is preserved accurately
-@REM  call npx playwright test tests/material/blockdata.spec.js --% --grep "Download FTO Report for block" --reporter=line
+:: Use --% to disable cmd.exe parsing so the quoted grep pattern is preserved accurately
+call npx playwright test tests/material/blockdata.spec.js --% --grep "Download FTO Report for block" --reporter=line
 
-@REM  if errorlevel 1 (
-@REM      echo.
-@REM      echo Step-1 FAILED.
-@REM      exit /b !ERRORLEVEL!
-@REM  )
+if errorlevel 1 (
+    echo.
+    echo Step-1 FAILED.
+    exit /b !ERRORLEVEL!
+)
 
 echo.
 echo ==================================================
@@ -61,7 +61,7 @@ call npx playwright test tests/material/materialList.spec.js --% --grep "Fetch M
 
 if errorlevel 1 (
     echo.
-    echo Step-1 FAILED.
+    echo Step-3 FAILED.
     exit /b !ERRORLEVEL!
 )
 
@@ -78,5 +78,35 @@ popd
 if errorlevel 1 (
     echo.
     echo Step-4 FAILED.
+    exit /b !ERRORLEVEL!
+)
+
+echo.
+echo ==================================================
+echo Step-5: Generate Financial Release files and create MaterialList_FTO_Report_with_ML.xlsx
+echo ==================================================
+echo.
+
+call npx playwright test tests/material/financialRelease.spec.js --% --grep "Download Financial Release Report for block" --reporter=line
+
+if errorlevel 1 (
+    echo.
+    echo Step-5 FAILED.
+    exit /b !ERRORLEVEL!
+)
+
+echo.
+echo ==================================================
+echo Step-6: Match voucher numbers and update panchayat names in MaterialList_FTO_Report_With_Details.json
+echo ==================================================
+echo.
+
+pushd "%NODE_DIR%"
+call node matchMaterialListWithPanchayat.js
+popd
+
+if errorlevel 1 (
+    echo.
+    echo Step-6 FAILED.
     exit /b !ERRORLEVEL!
 )

@@ -252,5 +252,10 @@ test("[WAGE] Download FTO Report for block", async ({ page }) => {
   XLSX.writeFile(workbook, fileName);
 
   logger.info(`Saved block data oin file: [${fileName}]`);
-  await page.pause();
+
+  // delete the existing WageList_FTO_Report.json file after processing
+  if (fs.existsSync(jsonFile)) {
+    fs.unlinkSync(jsonFile);
+    logger.info(`File deleted after processing: [${jsonFile}]`);
+  }
 });

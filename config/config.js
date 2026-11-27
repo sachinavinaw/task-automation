@@ -51,3 +51,23 @@ const __dirname = path.dirname(__filename);
 // This will reliably resolve to task-automation/data
 export const DATA_OUTPUT_DIR = path.resolve(__dirname, "../data/block");
 export const LOG_OUTPUT_DIR = path.resolve(__dirname, "../logs");
+
+export const DATE_FORMAT = "YYYYMMDD";
+
+const ACTIVE_DATA_DIR = path.join(
+  DATA_OUTPUT_DIR,
+  ACTIVE_FTO_REPORT.BLOCK_NAME,
+  ACTIVE_FTO_REPORT.FINACIAL_YEAR,
+);
+
+export const getJSONDir = () => {
+  return path.join(ACTIVE_DATA_DIR, "json");
+};
+
+export const getExcelDir = () => {
+  return path.join(ACTIVE_DATA_DIR, "excel");
+};
+
+export const getFinalReportDir = () => {
+  return path.join(ACTIVE_DATA_DIR, "finalReport");
+};

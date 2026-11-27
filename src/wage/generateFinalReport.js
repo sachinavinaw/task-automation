@@ -1,15 +1,22 @@
 import ExcelJS from "exceljs";
+import path from "path";
 import fs from "fs";
 import dayjs from "dayjs";
 
-import { ACTIVE_FTO_REPORT, DATA_OUTPUT_DIR } from "../../config/config.js";
+import {
+  DATE_FORMAT,
+  getJSONDir,
+  getExcelDir,
+  getFinalReportDir,
+} from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
-const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
-const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
 
-const EXCEL_FILE = `${DATA_OUTPUT_DIR}/${targetBlockName}/${targetFinancialYear}/excel/WageList_FTO_Report.xlsx`;
+const EXCEL_FILE = path.join(getExcelDir(), "WageList_FTO_Report.xlsx");
 
-const JSON_FILE = `${DATA_OUTPUT_DIR}/${targetBlockName}/${targetFinancialYear}/json/WageList_FTO_Report_With_Panchayat.json`;
+const JSON_FILE = path.join(
+  getJSONDir(),
+  "WageList_FTO_Report_With_Panchayat.json",
+);
 
 const config = {
   // Row 1 = Header
@@ -77,15 +84,18 @@ function shouldSkipRow(rowNumber) {
 }
 
 async function mergeExcel() {
-  const timestamp = dayjs().format("YYYYMMDD");
+  const timestamp = dayjs().format(DATE_FORMAT);
 
-  const outputDir = `${DATA_OUTPUT_DIR}/${targetBlockName}/${targetFinancialYear}/finalFTO`;
+  const outputDir = getFinalReportDir();
 
   fs.mkdirSync(outputDir, {
     recursive: true,
   });
 
-  const outputFile = `${outputDir}/${timestamp}_WageList_FTO_Report_With_Panchayat.xlsx`;
+  const outputFile = path.join(
+    outputDir,
+    `${timestamp}_WageList_FTO_Report_With_Panchayat.xlsx`,
+  );
 
   const jsonData = JSON.parse(fs.readFileSync(JSON_FILE, "utf8"));
 

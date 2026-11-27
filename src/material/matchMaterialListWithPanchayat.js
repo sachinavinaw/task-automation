@@ -1,68 +1,124 @@
 import fs from "fs";
 import path from "path";
 
-import { ACTIVE_FTO_REPORT, DATA_OUTPUT_DIR } from "../../config/config.js";
+import { ACTIVE_FTO_REPORT, getJSONDir } from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
 const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
 
-const jsonDir = `${DATA_OUTPUT_DIR}/${targetBlockName}/${targetFinancialYear}/json/`;
+const jsonDir = getJSONDir();
 
-const ftoReportPath = `${jsonDir}/MaterialList_FTO_Report_With_Details.json`;
-const releaseDataPath = `${jsonDir}/MaterialList_financial_Release_Data.json`;
+getJSONDir;
+
+const ftoReportPath = path.join(
+  jsonDir,
+  "MaterialList_FTO_Report_With_Details.json",
+);
+const releaseDataPath = path.join(
+  jsonDir,
+  "MaterialList_financial_Release_Data.json",
+);
+
+function addUnique(list, value) {
+  if (value !== undefined && value !== null) {
+    const cleaned = String(value).trim();
+    if (cleaned && !list.includes(cleaned)) {
+      list.push(cleaned);
+    }
+  }
+}
 
 /**
- * Checks each voucherNo in MaterialList_financial_Release_Data.json against
- * MaterialList_FTO_Report_With_Details.json, writes counts + mismatches to a log file,
- * and—when mismatchedCount === 0—adds panchayatName against each voucherNo in
- * MaterialList_FTO_Report_With_Details.json.
+ * Matches voucherNo across MaterialList_financial_Release_Data.json and
+ * MaterialList_FTO_Report_With_Details.json, updates panchayatName in FTO
+ * details, updates ftoNo and referenceNo in financial release expenditureDetails,
+ * and logs any mismatches.
  */
-function checkVoucherNumbers() {
+function syncVoucherDetails() {
   const releaseData = JSON.parse(fs.readFileSync(releaseDataPath, "utf8"));
   const ftoReportData = JSON.parse(fs.readFileSync(ftoReportPath, "utf8"));
 
-  // Collect all voucherNo values present in MaterialList_FTO_Report_With_Details.json
-  const ftoVoucherSet = new Set();
-  for (const ftoItem of ftoReportData) {
+  // 1. Index FTO metadata by voucherNo
+  const ftoByVoucher = new Map();
+
+  for (const ftoItem of Array.isArray(ftoReportData) ? ftoReportData : []) {
+    const ftoNo = ftoItem?.ftoNo ? String(ftoItem.ftoNo).trim() : "";
     const details = ftoItem?.materialListDetails?.details;
+
     if (Array.isArray(details)) {
       for (const detail of details) {
-        if (detail?.voucherNo) {
-          ftoVoucherSet.add(String(detail.voucherNo).trim());
+        if (!detail?.voucherNo) continue;
+
+        const voucherNo = String(detail.voucherNo).trim();
+        if (!voucherNo) continue;
+
+        if (!ftoByVoucher.has(voucherNo)) {
+          ftoByVoucher.set(voucherNo, {
+            ftoNos: [],
+            referenceNos: [],
+            panchayatNames: [],
+          });
         }
+
+        const entry = ftoByVoucher.get(voucherNo);
+        addUnique(entry.ftoNos, ftoNo);
+        addUnique(entry.referenceNos, detail.referenceNo);
+        addUnique(entry.panchayatNames, detail.panchayatName);
       }
     }
   }
 
-  // Extract all voucherNo entries and map voucherNo -> panchayatName
+  // 2. Map release voucherNo -> panchayatName and track release vouchers
   const releaseVoucherNos = [];
   const voucherToPanchayat = new Map();
+  const releaseVoucherSet = new Set();
+  const panchayatMismatches = [];
 
-  for (const panchayat of releaseData) {
-    const panchayatName = panchayat?.panchayatName ?? null;
+  for (const panchayat of Array.isArray(releaseData) ? releaseData : []) {
+    const panchayatName = panchayat?.panchayatName
+      ? String(panchayat.panchayatName).trim()
+      : null;
     const expDetails = panchayat?.expenditures?.expenditureDetails;
 
     if (Array.isArray(expDetails)) {
       for (const exp of expDetails) {
-        if (exp?.voucherNo) {
-          const voucherNo = String(exp.voucherNo).trim();
-          releaseVoucherNos.push(voucherNo);
+        if (!exp?.voucherNo) continue;
 
-          if (panchayatName && !voucherToPanchayat.has(voucherNo)) {
-            voucherToPanchayat.set(voucherNo, panchayatName);
+        const voucherNo = String(exp.voucherNo).trim();
+        if (!voucherNo) continue;
+
+        releaseVoucherNos.push(voucherNo);
+        releaseVoucherSet.add(voucherNo);
+
+        if (panchayatName && !voucherToPanchayat.has(voucherNo)) {
+          voucherToPanchayat.set(voucherNo, panchayatName);
+        }
+
+        const ftoEntry = ftoByVoucher.get(voucherNo);
+        if (ftoEntry && panchayatName) {
+          const conflictingNames = ftoEntry.panchayatNames.filter(
+            (name) => name.toLowerCase() !== panchayatName.toLowerCase(),
+          );
+          if (conflictingNames.length > 0) {
+            panchayatMismatches.push({
+              voucherNo,
+              releasePanchayatName: panchayatName,
+              ftoPanchayatNames: conflictingNames,
+            });
           }
         }
       }
     }
   }
 
+  // 3. Identify voucher mismatches in both directions
   let matchedCount = 0;
   let mismatchedCount = 0;
   const misMatchedVoucherNo = [];
 
   for (const voucherNo of releaseVoucherNos) {
-    if (ftoVoucherSet.has(voucherNo)) {
+    if (ftoByVoucher.has(voucherNo)) {
       matchedCount++;
     } else {
       mismatchedCount++;
@@ -70,56 +126,104 @@ function checkVoucherNumbers() {
     }
   }
 
-  const totalCount = releaseVoucherNos.length;
+  const ftoOnlyVoucherNos = [];
+  for (const voucherNo of ftoByVoucher.keys()) {
+    if (!releaseVoucherSet.has(voucherNo)) {
+      ftoOnlyVoucherNos.push(voucherNo);
+    }
+  }
+
   const uniqueMisMatchedVoucherNo = [...new Set(misMatchedVoucherNo)];
 
-  let updatedFtoDetailsCount = 0;
-  let ftoUpdated = false;
+  // 4. Update ftoNo and referenceNo in MaterialList_financial_Release_Data.json
+  let updatedReleaseExpCount = 0;
 
-  if (mismatchedCount === 0) {
-    for (const ftoItem of ftoReportData) {
-      const details = ftoItem?.materialListDetails?.details;
-      if (Array.isArray(details)) {
-        for (const detail of details) {
-          if (detail?.voucherNo) {
-            const voucherNo = String(detail.voucherNo).trim();
-            if (voucherToPanchayat.has(voucherNo)) {
-              detail.panchayatName = voucherToPanchayat.get(voucherNo);
-              updatedFtoDetailsCount++;
-            }
-          }
+  for (const panchayat of Array.isArray(releaseData) ? releaseData : []) {
+    const expDetails = panchayat?.expenditures?.expenditureDetails;
+    if (Array.isArray(expDetails)) {
+      for (const exp of expDetails) {
+        if (!exp?.voucherNo) continue;
+
+        const voucherNo = String(exp.voucherNo).trim();
+        const ftoEntry = ftoByVoucher.get(voucherNo);
+
+        if (ftoEntry) {
+          exp.ftoNo = ftoEntry.ftoNos.join(", ");
+          exp.referenceNo = ftoEntry.referenceNos.join(", ");
+          updatedReleaseExpCount++;
         }
       }
     }
-
-    fs.writeFileSync(
-      path.resolve(ftoReportPath),
-      JSON.stringify(ftoReportData, null, 2) + "\n",
-      "utf8",
-    );
-    ftoUpdated = true;
   }
 
-  const logContent = {
-    totalCount,
-    matchedCount,
-    mismatchedCount,
-    "misMatchedVoucherNo (all occurrences)": JSON.stringify(
-      misMatchedVoucherNo,
-      null,
-      2,
-    ),
-    "misMatchedVoucherNo (unique)": JSON.stringify(
-      uniqueMisMatchedVoucherNo,
-      null,
-      2,
-    ),
-  };
+  fs.writeFileSync(
+    path.resolve(releaseDataPath),
+    JSON.stringify(releaseData, null, 2) + "\n",
+    "utf8",
+  );
 
-  logger.info(logContent);
+  // 5. Update panchayatName in MaterialList_FTO_Report_With_Details.json
+  let updatedFtoDetailsCount = 0;
+
+  for (const ftoItem of Array.isArray(ftoReportData) ? ftoReportData : []) {
+    const details = ftoItem?.materialListDetails?.details;
+    if (Array.isArray(details)) {
+      for (const detail of details) {
+        if (!detail?.voucherNo) continue;
+
+        const voucherNo = String(detail.voucherNo).trim();
+        if (voucherToPanchayat.has(voucherNo)) {
+          detail.panchayatName = voucherToPanchayat.get(voucherNo);
+          updatedFtoDetailsCount++;
+        }
+      }
+    }
+  }
+
+  fs.writeFileSync(
+    path.resolve(ftoReportPath),
+    JSON.stringify(ftoReportData, null, 2) + "\n",
+    "utf8",
+  );
+
+  // 6. Log summary and mismatches
+  logger.info({
+    totalReleaseVoucherCount: releaseVoucherNos.length,
+    matchedCount,
+    mismatchedReleaseVoucherCount: mismatchedCount,
+    ftoOnlyVoucherCount: ftoOnlyVoucherNos.length,
+    panchayatMismatchCount: panchayatMismatches.length,
+    updatedReleaseExpCount,
+    updatedFtoDetailsCount,
+  });
+
+  if (uniqueMisMatchedVoucherNo.length > 0) {
+    logger.warn({
+      message:
+        "Vouchers in MaterialList_financial_Release_Data.json not found in FTO report",
+      mismatchedAllOccurrences: misMatchedVoucherNo,
+      mismatchedUnique: uniqueMisMatchedVoucherNo,
+    });
+  }
+
+  if (ftoOnlyVoucherNos.length > 0) {
+    logger.warn({
+      message:
+        "Vouchers in MaterialList_FTO_Report_With_Details.json not found in financial release data",
+      ftoOnlyVoucherNos,
+    });
+  }
+
+  if (panchayatMismatches.length > 0) {
+    logger.warn({
+      message: "Panchayat name mismatches found for matching voucherNo",
+      panchayatMismatches,
+    });
+  }
+
   logger.info(
-    `Updated ${updatedFtoDetailsCount} entries in ${ftoReportPath} with panchayatName.`,
+    `Updated ${updatedReleaseExpCount} expenditure items in ${releaseDataPath} with ftoNo and referenceNo, and ${updatedFtoDetailsCount} FTO details in ${ftoReportPath} with panchayatName.`,
   );
 }
 
-checkVoucherNumbers();
+syncVoucherDetails();

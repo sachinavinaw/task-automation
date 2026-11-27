@@ -1,15 +1,21 @@
 import ExcelJS from "exceljs";
+import path from "path";
 import fs from "fs";
 import dayjs from "dayjs";
 
-import { ACTIVE_FTO_REPORT, DATA_OUTPUT_DIR } from "../../config/config.js";
+import {
+  DATE_FORMAT,
+  getJSONDir,
+  getExcelDir,
+  getFinalReportDir,
+} from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
 
-const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
-const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
-
-const EXCEL_FILE = `${DATA_OUTPUT_DIR}/${targetBlockName}/${targetFinancialYear}/excel/MaterialList_FTO_Report.xlsx`;
-const JSON_FILE = `${DATA_OUTPUT_DIR}/${targetBlockName}/${targetFinancialYear}/json/MaterialList_FTO_Report_With_Details.json`;
+const EXCEL_FILE = path.join(getExcelDir(), "MaterialList_FTO_Report.xlsx");
+const JSON_FILE = path.join(
+  getJSONDir(),
+  "MaterialList_FTO_Report_With_Details.json",
+);
 
 const config = {
   rowsToSkip: [2],
@@ -89,11 +95,14 @@ function copyCellStyle(sourceCell, targetCell, stripHyperlinkStyle = false) {
 }
 
 async function mergeExcel() {
-  const timestamp = dayjs().format("YYYYMMDD");
-  const outputDir = `${DATA_OUTPUT_DIR}/${targetBlockName}/${targetFinancialYear}/finalFTO`;
+  const timestamp = dayjs().format(DATE_FORMAT);
+  const outputDir = getFinalReportDir();
   fs.mkdirSync(outputDir, { recursive: true });
 
-  const outputFile = `${outputDir}/${timestamp}_MaterialList_FTO_Report_With_ML.xlsx`;
+  const outputFile = path.join(
+    outputDir,
+    `${timestamp}_MaterialList_FTO_Report_With_ML.xlsx`,
+  );
 
   const jsonData = JSON.parse(fs.readFileSync(JSON_FILE, "utf8"));
   const lookup = createLookup(jsonData);

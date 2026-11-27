@@ -8,7 +8,6 @@ import { logger } from "../utils/logger.js";
 const APPPATH = app.getAppPath();
 const APPBASEPATH = path.resolve(APPPATH, "..");
 const envPath = path.resolve(APPPATH, "..", ".env.dev");
-// const env = dotenv.parse(await fs.readFile(envPath, "utf8"));
 
 logger.info("Application started");
 
@@ -35,27 +34,22 @@ const PATHS = {
 async function readEnv() {
   try {
     const content = await fs.readFile(envPath, "utf8");
-
     return dotenv.parse(content);
   } catch (error) {
     logger.error("Failed to read .env.dev:", error);
-
     return {};
   }
 }
 
 async function writeEnv(envData) {
-  await fs.writeFile(
-    envPath,
-    Object.entries(envData)
-      .map(([key, value]) => `${key}=${value}`)
-      .join("\n"),
-    "utf8",
-  );
+  const lines = Object.entries(envData)
+    .filter(([, value]) => value !== undefined && value !== null)
+    .map(([key, value]) => `${key}=${value}`);
+  await fs.writeFile(envPath, `${lines.join("\n")}\n`, "utf8");
 }
 
 let mainWindow = null;
-let activeChildProcess = null; // Track the running automation process
+let activeChildProcess = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -70,11 +64,6 @@ function createWindow() {
   });
 
   Menu.setApplicationMenu(null);
-  //process.env.IS_DEV ||
-  // if (!app.isPackaged) {
-  //   mainWindow.webContents.openDevTools();
-  // }
-
   mainWindow.loadFile("index.html");
 
   mainWindow.once("ready-to-show", () => {
@@ -82,10 +71,9 @@ function createWindow() {
     logger.info("Launching window");
   });
 
-  // Intercept window close event to check for active background processes
   mainWindow.on("close", async (e) => {
     if (activeChildProcess) {
-      e.preventDefault(); // Prevent window from closing immediately
+      e.preventDefault();
 
       const { response } = await dialog.showMessageBox(mainWindow, {
         type: "warning",
@@ -98,7 +86,6 @@ function createWindow() {
       });
 
       if (response === 1) {
-        // User clicked "Stop & Close"
         try {
           activeChildProcess.kill();
         } catch (err) {
@@ -129,24 +116,6 @@ app.on("window-all-closed", () => {
   }
 });
 
-ipcMain.handle("get-current-selection", async () => {
-  const env = await readEnv();
-
-  if (env.IS_DEV === "true") {
-    console.log("ENV:", env);
-  }
-
-  return {
-    blockName: env.BLOCK_NAME || "",
-    financialYear: env.FINANCIAL_YEAR || "",
-    taskTypes: env.TASK_TYPES
-      ? env.TASK_TYPES.split(",")
-          .map((t) => t.trim())
-          .filter(Boolean)
-      : [],
-  };
-});
-
 // Load UI configuration
 ipcMain.handle("get-ui-config", async () => {
   try {
@@ -158,21 +127,23 @@ ipcMain.handle("get-ui-config", async () => {
   }
 });
 
-// Save selected values to env file
+// Update .env.dev with fresh selection values
 ipcMain.handle("save-selection-config", async (_event, data) => {
   try {
-    const env = await readEnv();
-
-    env.BLOCK_NAME = data.blockName;
-    env.FINANCIAL_YEAR = data.financialYear;
-    env.TASK_TYPES = Array.isArray(data.taskTypes)
-      ? data.taskTypes.join(",")
-      : "";
-    await writeEnv(env);
-
-    return {
-      success: true,
+    const currentEnv = await readEnv();
+    const nextEnv = {
+      ...currentEnv,
+      BLOCK_NAME: data.blockName,
+      FINANCIAL_YEAR: data.financialYear,
+      TASK_TYPES: Array.isArray(data.taskTypes) ? data.taskTypes.join(",") : "",
     };
+
+    await writeEnv(nextEnv);
+    logger.info(
+      `Updated .env.dev -> BLOCK_NAME=${nextEnv.BLOCK_NAME}, FINANCIAL_YEAR=${nextEnv.FINANCIAL_YEAR}, TASK_TYPES=${nextEnv.TASK_TYPES}`,
+    );
+
+    return { success: true };
   } catch (error) {
     logger.error(error, "Failed to save UI selection");
     throw new Error("Unable to save selection.");
@@ -180,15 +151,19 @@ ipcMain.handle("save-selection-config", async (_event, data) => {
 });
 
 // Execute batch files strictly in sequence: WAGE -> MATERIAL -> SEMISKILLED
-ipcMain.handle("run-process", async () => {
+ipcMain.handle("run-process", async (_event, payload) => {
   const env = await readEnv();
 
-  // Parse TASK_TYPES from env
-  const selectedTasks = env.TASK_TYPES
-    ? env.TASK_TYPES.split(",")
-        .map((t) => t.trim())
-        .filter(Boolean)
-    : [];
+  const blockName = payload?.blockName || env.BLOCK_NAME || "";
+  const financialYear = payload?.financialYear || env.FINANCIAL_YEAR || "";
+  const taskTypesRaw = Array.isArray(payload?.taskTypes)
+    ? payload.taskTypes.join(",")
+    : env.TASK_TYPES || "";
+
+  const selectedTasks = taskTypesRaw
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
 
   if (selectedTasks.length === 0) {
     return {
@@ -197,7 +172,6 @@ ipcMain.handle("run-process", async () => {
     };
   }
 
-  // Define the strict fixed order array
   const fixedOrderTasks = [
     { key: "WAGE_LIST", name: "Wage", path: PATHS.WAGERUNNERBAT },
     { key: "MATERIAL_LIST", name: "Material", path: PATHS.MATERIALRUNNERBAT },
@@ -208,8 +182,6 @@ ipcMain.handle("run-process", async () => {
     },
   ];
 
-  // Filter only the tasks that were selected by the user,
-  // but keep them strictly in the predefined sequence order.
   const tasksToRun = fixedOrderTasks.filter((task) =>
     selectedTasks.includes(task.key),
   );
@@ -217,15 +189,21 @@ ipcMain.handle("run-process", async () => {
   let combinedStdout = "";
   let combinedStderr = "";
 
-  // Run each batch file sequentially in order
-  for (const task of tasksToRun) {
-    logger.info(`Starting task runner: ${task.name} (${task.path})`);
+  const batchEnv = {
+    BLOCK_NAME: blockName,
+    FINANCIAL_YEAR: financialYear,
+    TASK_TYPES: selectedTasks.join(","),
+  };
 
-    const result = await runSingleBatch(task.path);
+  for (const task of tasksToRun) {
+    logger.info(
+      `Starting task runner: ${task.name} (${task.path}) with BLOCK_NAME=${blockName}, FINANCIAL_YEAR=${financialYear}`,
+    );
+
+    const result = await runSingleBatch(task.path, batchEnv);
     combinedStdout += `\n--- [${task.name} Start] ---\n` + result.stdout;
     combinedStderr += `\n--- [${task.name} Error] ---\n` + result.stderr;
 
-    // Terminate immediately if any task fails
     if (!result.success) {
       logger.error(
         `Task failed: ${task.name} with exit code ${result.exitCode}. Stopping execution sequence.`,
@@ -253,7 +231,7 @@ ipcMain.handle("run-process", async () => {
 /**
  * Helper function to execute a single batch file via child_process.spawn
  */
-function runSingleBatch(batchPath) {
+function runSingleBatch(batchPath, batchEnv = {}) {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
@@ -263,7 +241,8 @@ function runSingleBatch(batchPath) {
       shell: true,
       env: {
         ...process.env,
-        npm_config_loglevel: "warn", // Hides 'npm notice' lines, only shows warnings/errors
+        ...batchEnv,
+        npm_config_loglevel: "warn",
         npm_config_fund: "false",
       },
     });
@@ -278,7 +257,6 @@ function runSingleBatch(batchPath) {
       const text = data.toString();
       stderr += text;
 
-      // Filter out harmless npm notices so they don't trigger error logs
       if (text.includes("npm notice")) {
         logger.debug(text.trim());
       } else {

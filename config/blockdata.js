@@ -1,11 +1,10 @@
-export const BLOCK_WISE_ML_DATA_PAGE_LINKS = {
+export const BLOCKS = {
   BAGAHA_I: "BAGAHA-I",
   BAGAHA_II: "BAGAHA-II",
   BAIRIA: "BAIRIA",
   BETTIAH: "BETTIAH",
   BHITAHA: "BHITAHA",
-  CHANPATIA:
-    "https://mnregaweb2.dord.gov.in/Netnrega/writereaddata/citizen_out/funddisreport_0512012_eng_2627_.html",
+  CHANPATIA: "CHANPATIA",
   GAUNAHA: "GAUNAHA",
   JOGAPATTI: "JOGAPATTI",
   LAURIYA: "LAURIYA",
@@ -19,4 +18,20 @@ export const BLOCK_WISE_ML_DATA_PAGE_LINKS = {
   RAMNAGAR: "RAMNAGAR",
   SIKTA: "SIKTA",
   THAKRAHAN: "THAKRAHAN",
+};
+
+// TODO :
+export const PANCHAYATS = {};
+
+// TODO :
+export const BLOCKS_WITH_PANCHAYATS = {
+  BAGAHA_I: {
+    blockCode: "",
+    panchayats: [
+      {
+        panchayatName: "",
+        panchayatCode: "",
+      },
+    ],
+  },
 };

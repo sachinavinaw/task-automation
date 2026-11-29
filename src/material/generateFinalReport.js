@@ -4,15 +4,11 @@ import ExcelJS from "exceljs";
 import dayjs from "dayjs";
 
 import {
-  ACTIVE_FTO_REPORT,
   DATE_FORMAT,
   getJSONDir,
   getFinalReportDir,
 } from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
-
-const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
-const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
 
 const jsonDir = getJSONDir();
 const finalReportDir = getFinalReportDir();

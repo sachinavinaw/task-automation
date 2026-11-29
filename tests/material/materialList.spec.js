@@ -1,10 +1,8 @@
 import { test } from "@playwright/test";
 import fs from "fs";
 
-import { ACTIVE_FTO_REPORT, getJSONDir } from "../../config/config.js";
+import { getJSONDir } from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
-const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
-const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
 
 test.only("[MATERIAL] Fetch Material List Details Name from FTO links", async ({
   page,

@@ -6,6 +6,7 @@ import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
 const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
+const targetDistrictName = ACTIVE_FTO_REPORT.DISTRICT_NAME;
 
 const jsonDir = getJSONDir();
 

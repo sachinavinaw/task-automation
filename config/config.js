@@ -43,6 +43,8 @@ const financialYear =
 export const ACTIVE_FTO_REPORT = {
   BLOCK_NAME: blockName,
   FINACIAL_YEAR: financialYear,
+  STATE_NAME: "BIHAR",
+  DISTRICT_NAME: "PASHCHIM CHAMPARAN",
 };
 
 const __filename = fileURLToPath(import.meta.url);
@@ -70,4 +72,11 @@ export const getExcelDir = () => {
 
 export const getFinalReportDir = () => {
   return path.join(ACTIVE_DATA_DIR, "finalReport");
+};
+
+export const WEBLINKS = {
+  OLD_MNREGA_DISTRICT_PAGE:
+    "https://mnregaweb2.dord.gov.in/netnrega/homestciti.aspx?state_code=05&state_name=BIHAR&lflag=eng&labels=labels",
+  OLD_MNREGA_MIS_PAGE:
+    "https://mnregaweb4.dord.gov.in/netnregarep/MISreport4.aspx",
 };

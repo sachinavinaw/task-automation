@@ -5,6 +5,7 @@ import { ACTIVE_FTO_REPORT, getJSONDir } from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
 const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
+const targetDistrictName = ACTIVE_FTO_REPORT.DISTRICT_NAME;
 
 test.only("[WAGE] Fetch Panchayat Name from FTO links", async ({ page }) => {
   test.setTimeout(60 * 60 * 1000);

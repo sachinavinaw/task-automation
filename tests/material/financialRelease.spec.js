@@ -1,11 +1,16 @@
 import { test, expect } from "@playwright/test";
 import fs from "fs";
 
-import { ACTIVE_FTO_REPORT, getJSONDir } from "../../config/config.js";
+import {
+  ACTIVE_FTO_REPORT,
+  WEBLINKS,
+  getJSONDir,
+} from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
 const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
+const targetDistrictName = ACTIVE_FTO_REPORT.DISTRICT_NAME;
 
 test("[MATERIAL] Download Financial Release Report for block", async ({
   page,
@@ -17,12 +22,9 @@ test("[MATERIAL] Download Financial Release Report for block", async ({
   );
 
   // Open Bihar state page
-  await page.goto(
-    "https://mnregaweb2.dord.gov.in/netnrega/homestciti.aspx?state_code=05&state_name=BIHAR&lflag=eng&labels=labels",
-    {
-      waitUntil: "domcontentloaded",
-    },
-  );
+  await page.goto(WEBLINKS.OLD_MNREGA_DISTRICT_PAGE, {
+    waitUntil: "domcontentloaded",
+  });
 
   // Wait for home page
   await expect(
@@ -34,7 +36,7 @@ test("[MATERIAL] Download Financial Release Report for block", async ({
   // Open district page
   await page
     .getByRole("link", {
-      name: "PASHCHIM CHAMPARAN",
+      name: targetDistrictName,
     })
     .click();
 

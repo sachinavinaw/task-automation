@@ -2,11 +2,12 @@ import { test, expect } from "@playwright/test";
 import fs from "fs";
 import XLSX from "xlsx-js-style";
 
-import { ACTIVE_FTO_REPORT } from "../../config/config.js";
+import { ACTIVE_FTO_REPORT, WEBLINKS } from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
 const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
+const targetDistrictName = ACTIVE_FTO_REPORT.DISTRICT_NAME;
 
 test("[WAGE] Download FTO Report for block", async ({ page }) => {
   test.setTimeout(180000); // 3 minutes
@@ -14,12 +15,9 @@ test("[WAGE] Download FTO Report for block", async ({ page }) => {
     `Executing test for block: [${targetBlockName}] and financial year: [${targetFinancialYear}]`,
   );
   // Open Bihar state page
-  await page.goto(
-    "https://mnregaweb2.dord.gov.in/netnrega/homestciti.aspx?state_code=05&state_name=BIHAR&lflag=eng&labels=labels",
-    {
-      waitUntil: "domcontentloaded",
-    },
-  );
+  await page.goto(WEBLINKS.OLD_MNREGA_DISTRICT_PAGE, {
+    waitUntil: "domcontentloaded",
+  });
 
   // Wait for home page
   await expect(
@@ -31,7 +29,7 @@ test("[WAGE] Download FTO Report for block", async ({ page }) => {
   // Open district page
   await page
     .getByRole("link", {
-      name: "PASHCHIM CHAMPARAN",
+      name: targetDistrictName,
     })
     .click();
 

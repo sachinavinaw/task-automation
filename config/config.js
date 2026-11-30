@@ -52,6 +52,7 @@ const __dirname = path.dirname(__filename);
 
 // This will reliably resolve to task-automation/data
 export const DATA_OUTPUT_DIR = path.resolve(__dirname, "../data/block");
+export const MASTER_DATA_DIR = path.resolve(__dirname, "../data/master");
 export const LOG_OUTPUT_DIR = path.resolve(__dirname, "../logs");
 
 export const DATE_FORMAT = "YYYYMMDD";

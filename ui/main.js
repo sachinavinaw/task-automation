@@ -8,27 +8,16 @@ import { logger } from "../utils/logger.js";
 const APPPATH = app.getAppPath();
 const APPBASEPATH = path.resolve(APPPATH, "..");
 const envPath = path.resolve(APPPATH, "..", ".env.dev");
+const runnerBasePath = path.resolve(APPPATH, "..", "src");
 
 logger.info("Application started");
 
 const PATHS = {
   PRELOAD: path.join(APPPATH, "preload.js"),
   UICONFIG: path.join(APPPATH, "config", "ui-data.json"),
-  WAGERUNNERBAT: path.resolve(APPPATH, "..", "batch", "wage", "runner.bat"),
-  MATERIALRUNNERBAT: path.resolve(
-    APPPATH,
-    "..",
-    "batch",
-    "material",
-    "runner.bat",
-  ),
-  SEMISKILLEDRUNNERBAT: path.resolve(
-    APPPATH,
-    "..",
-    "batch",
-    "semiskilled",
-    "runner.bat",
-  ),
+  WAGERUNNER: path.resolve(runnerBasePath, "wage"),
+  MATERIALRUNNER: path.resolve(runnerBasePath, "material"),
+  SEMISKILLEDRUNNER: path.resolve(runnerBasePath, "semiskilled"),
 };
 
 async function readEnv() {
@@ -150,7 +139,7 @@ ipcMain.handle("save-selection-config", async (_event, data) => {
   }
 });
 
-// Execute batch files strictly in sequence: WAGE -> MATERIAL -> SEMISKILLED
+// Execute runner.js files strictly in sequence: WAGE -> MATERIAL -> SEMISKILLED
 ipcMain.handle("run-process", async (_event, payload) => {
   const env = await readEnv();
 
@@ -173,12 +162,23 @@ ipcMain.handle("run-process", async (_event, payload) => {
   }
 
   const fixedOrderTasks = [
-    { key: "WAGE_LIST", name: "Wage", path: PATHS.WAGERUNNERBAT },
-    { key: "MATERIAL_LIST", name: "Material", path: PATHS.MATERIALRUNNERBAT },
+    {
+      key: "WAGE_LIST",
+      name: "Wage",
+      path: path.join(PATHS.WAGERUNNER, "runner.js"),
+      cwd: PATHS.WAGERUNNER,
+    },
+    {
+      key: "MATERIAL_LIST",
+      name: "Material",
+      path: path.join(PATHS.MATERIALRUNNER, "runner.js"),
+      cwd: PATHS.MATERIALRUNNER,
+    },
     {
       key: "SEMI_SKILLED_LIST",
       name: "Semi-Skilled",
-      path: PATHS.SEMISKILLEDRUNNERBAT,
+      path: path.join(PATHS.SEMISKILLEDRUNNER, "runner.js"),
+      cwd: PATHS.SEMISKILLEDRUNNER,
     },
   ];
 
@@ -200,7 +200,7 @@ ipcMain.handle("run-process", async (_event, payload) => {
       `Starting task runner: ${task.name} (${task.path}) with BLOCK_NAME=${blockName}, FINANCIAL_YEAR=${financialYear}`,
     );
 
-    const result = await runSingleBatch(task.path, batchEnv);
+    const result = await runSingleBatch(task.path, batchEnv, task.cwd);
     combinedStdout += `\n--- [${task.name} Start] ---\n` + result.stdout;
     combinedStderr += `\n--- [${task.name} Error] ---\n` + result.stderr;
 
@@ -229,16 +229,15 @@ ipcMain.handle("run-process", async (_event, payload) => {
 });
 
 /**
- * Helper function to execute a single batch file via child_process.spawn
+ * Helper function to execute a single runner.js file via child_process.spawn
  */
-function runSingleBatch(batchPath, batchEnv = {}) {
+function runSingleBatch(scriptPath, batchEnv = {}, cwd = APPBASEPATH) {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
 
-    activeChildProcess = spawn("cmd.exe", ["/c", batchPath], {
-      cwd: APPBASEPATH,
-      shell: true,
+    activeChildProcess = spawn(process.execPath, [scriptPath], {
+      cwd,
       env: {
         ...process.env,
         ...batchEnv,
@@ -265,7 +264,7 @@ function runSingleBatch(batchPath, batchEnv = {}) {
     });
 
     activeChildProcess.on("error", (error) => {
-      logger.error(error, `Process start failed for ${batchPath}`);
+      logger.error(error, `Process start failed for ${scriptPath}`);
       activeChildProcess = null;
       resolve({
         success: false,

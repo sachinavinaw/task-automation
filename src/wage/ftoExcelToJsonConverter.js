@@ -1,19 +1,16 @@
-import { readFtoExcel, saveJsonToFile } from "../../utils/excelUtils.js";
 import fs from "fs";
-import { ACTIVE_FTO_REPORT, DATA_OUTPUT_DIR } from "../../config/config.js";
+import path from "path";
+import { readFtoExcel, saveJsonToFile } from "../../utils/excelUtils.js";
+import { getExcelDir, getJSONDir } from "../../config/config.js";
 
-const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
-const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
-const targetDistrictName = ACTIVE_FTO_REPORT.DISTRICT_NAME;
+export function convertFTOExcelToJson() {
+  const excelPath = path.join(getExcelDir(), "WageList_FTO_Report.xlsx");
+  const outputDir = getJSONDir();
+  const outputFile = path.join(outputDir, "WageList_FTO_Report.json");
 
-const records = readFtoExcel(
-  `${DATA_OUTPUT_DIR}/${targetBlockName}/${targetFinancialYear}/excel/WageList_FTO_Report.xlsx`,
-);
+  const records = readFtoExcel(excelPath);
 
-const outputDir = `${DATA_OUTPUT_DIR}/${targetBlockName}/${targetFinancialYear}/json`;
+  fs.mkdirSync(outputDir, { recursive: true });
 
-fs.mkdirSync(outputDir, {
-  recursive: true,
-});
-
-saveJsonToFile(records, `${outputDir}/WageList_FTO_Report.json`);
+  saveJsonToFile(records, outputFile);
+}

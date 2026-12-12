@@ -1,13 +1,11 @@
 import { test, expect } from "@playwright/test";
 import fs from "fs";
 import path from "path";
-import ExcelJS from "exceljs";
-import dayjs from "dayjs";
 
 import {
   ACTIVE_FTO_REPORT,
   WEBLINKS,
-  getExcelDir,
+  getJSONDir,
 } from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
 
@@ -15,6 +13,63 @@ const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
 const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
 const targetDistrictName = ACTIVE_FTO_REPORT.DISTRICT_NAME;
 const targetStateName = ACTIVE_FTO_REPORT.STATE_NAME;
+
+function toCamelCaseKey(rawHeader, fallbackIndex) {
+  const cleaned = String(rawHeader || "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[:/\\-]+/g, " ")
+    .replace(/[^a-zA-Z0-9\s]+/g, " ")
+    .trim()
+    .toLowerCase();
+
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return `column${fallbackIndex + 1}`;
+  }
+
+  return words
+    .map((word, idx) =>
+      idx === 0 ? word : word.charAt(0).toUpperCase() + word.slice(1),
+    )
+    .join("");
+}
+
+function solveMathPuzzle(rawText) {
+  const beforeEquals = rawText.split("=")[0];
+  const normalized = beforeEquals
+    .replace(/[×xX*]/g, "*")
+    .replace(/[÷/]/g, "/")
+    .replace(/[−–—]/g, "-");
+
+  const match = normalized.match(
+    /(-?\d+(?:\.\d+)?)\s*([+\-*/])\s*(-?\d+(?:\.\d+)?)/,
+  );
+  if (!match) {
+    throw new Error(`Could not find math expression in: "${rawText}"`);
+  }
+
+  const left = Number(match[1]);
+  const operator = match[2];
+  const right = Number(match[3]);
+
+  switch (operator) {
+    case "+":
+      return left + right;
+    case "-":
+      return left - right;
+    case "*":
+      return left * right;
+    case "/":
+      if (right === 0) {
+        throw new Error(`Division by zero in puzzle: "${rawText}"`);
+      }
+      return Number.isInteger(left / right)
+        ? left / right
+        : Number((left / right).toFixed(2));
+    default:
+      throw new Error(`Unsupported operator "${operator}" in "${rawText}"`);
+  }
+}
 
 test("[SEMISKILLED] Download workers details", async ({ page }) => {
   test.setTimeout(180000);
@@ -156,7 +211,7 @@ test("[SEMISKILLED] Download workers details", async ({ page }) => {
         ),
     );
 
-  // Map { [value]: label } for Excel enrichment
+  // Map { [value]: label } for enrichment
   const panchayatMap = Object.fromEntries(
     panchayatOptions.map(({ value, label }) => [value, label]),
   );
@@ -176,7 +231,7 @@ test("[SEMISKILLED] Download workers details", async ({ page }) => {
   ];
 
   const safeBlockName = targetBlockName.trim().replace(/[\\/:*?"<>|]/g, "_");
-  const jsonOutputDir = path.join(getExcelDir(), "panchayats");
+  const jsonOutputDir = path.join(getJSONDir(), "panchayats");
   fs.mkdirSync(jsonOutputDir, { recursive: true });
   const panchayatJsonPath = path.join(
     jsonOutputDir,
@@ -283,81 +338,37 @@ test("[SEMISKILLED] Download workers details", async ({ page }) => {
     return updatedRow;
   });
 
-  // Build Excel workbook using exceljs
-  const workbook = new ExcelJS.Workbook();
-  const worksheet = workbook.addWorksheet("Worker Details");
+  // Convert enriched rows into camelCase JSON objects
+  const headers = enrichedRows[0] || [];
+  const camelCaseKeys = headers.map((header, idx) =>
+    toCamelCaseKey(header, idx),
+  );
+  const dataStartIndex = hasIndexRow ? 2 : 1;
 
-  enrichedRows.forEach((rowValues, rowIndex) => {
-    const row = worksheet.addRow(rowValues);
+  const workersData = enrichedRows
+    .slice(dataStartIndex)
+    .map((rowValues) =>
+      Object.fromEntries(
+        camelCaseKeys.map((key, idx) => [key, rowValues[idx] ?? ""]),
+      ),
+    );
 
-    // Style the first two header rows (column names + column index row)
-    if (rowIndex === 0 || (rowIndex === 1 && hasIndexRow)) {
-      row.font = { bold: true };
-      row.alignment = {
-        vertical: "middle",
-        horizontal: "center",
-        wrapText: true,
-      };
-    }
-  });
-
-  // Auto-fit column widths (with sensible min/max bounds)
-  worksheet.columns.forEach((col) => {
-    let maxLen = 10;
-    col.eachCell({ includeEmpty: true }, (cell) => {
-      const len = cell.value ? String(cell.value).length : 0;
-      if (len > maxLen) maxLen = len;
-    });
-    col.width = Math.min(maxLen + 3, 40);
-  });
-
-  // Save to <targetBlockName>_workers_details.xlsx
-  const outputDir = getExcelDir();
+  // Save to <targetBlockName>_workers_details.json
+  const outputDir = getJSONDir();
   fs.mkdirSync(outputDir, { recursive: true });
   const outputFilePath = path.join(
     outputDir,
-    `${safeBlockName}_workers_details.xlsx`,
+    `${safeBlockName}_workers_details.json`,
   );
 
-  await workbook.xlsx.writeFile(outputFilePath);
-  logger.info(`Saved worker details Excel file to: [${outputFilePath}]`);
+  fs.writeFileSync(
+    outputFilePath,
+    JSON.stringify(workersData, null, 2),
+    "utf-8",
+  );
+  logger.info(
+    `Saved ${workersData.length} worker records to JSON file: [${outputFilePath}]`,
+  );
 
   await page.pause();
 });
-
-function solveMathPuzzle(rawText) {
-  const beforeEquals = rawText.split("=")[0];
-  const normalized = beforeEquals
-    .replace(/[×xX*]/g, "*")
-    .replace(/[÷/]/g, "/")
-    .replace(/[−–—]/g, "-");
-
-  const match = normalized.match(
-    /(-?\d+(?:\.\d+)?)\s*([+\-*/])\s*(-?\d+(?:\.\d+)?)/,
-  );
-  if (!match) {
-    throw new Error(`Could not find math expression in: "${rawText}"`);
-  }
-
-  const left = Number(match[1]);
-  const operator = match[2];
-  const right = Number(match[3]);
-
-  switch (operator) {
-    case "+":
-      return left + right;
-    case "-":
-      return left - right;
-    case "*":
-      return left * right;
-    case "/":
-      if (right === 0) {
-        throw new Error(`Division by zero in puzzle: "${rawText}"`);
-      }
-      return Number.isInteger(left / right)
-        ? left / right
-        : Number((left / right).toFixed(2));
-    default:
-      throw new Error(`Unsupported operator "${operator}" in "${rawText}"`);
-  }
-}

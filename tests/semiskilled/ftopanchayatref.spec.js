@@ -1,11 +1,7 @@
 import { test } from "@playwright/test";
 import fs from "fs";
-
-import {
-  ACTIVE_FTO_REPORT,
-  getJSONDir,
-  getExcelDir,
-} from "../../config/config.js";
+import path from "path";
+import { ACTIVE_FTO_REPORT, getJSONDir } from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
@@ -16,13 +12,21 @@ test.only("[SEMISKILLED] Fetch FTO Transaction Details from FTO links", async ({
   test.setTimeout(60 * 60 * 1000);
 
   const jsonDir = getJSONDir();
-  const excelDir = getExcelDir();
 
   fs.mkdirSync(jsonDir, { recursive: true });
 
-  const jsonFile = `${jsonDir}/SemiSkilledList_FTO_Report.json`;
-  const workersDetailsFile = `${excelDir}/${targetBlockName}_workers_details.xlsx`;
-  const outputFile = `${jsonDir}/SemiSkilledList_FTO_Report_With_Details.json`;
+  const jsonFile = path.join(jsonDir, "SemiSkilledList_FTO_Report.json");
+  const workersDetailsFile = path.join(
+    jsonDir,
+    `${targetBlockName}_workers_details.json`,
+  );
+  const outputFile = path.join(
+    jsonDir,
+    "SemiSkilledList_FTO_Report_With_Details.json",
+  );
+
+  // Read workersDetailsFile to enrich FTO transactions with panchayatName and panchayatCode
+  const workerDetails = JSON.parse(fs.readFileSync(workersDetailsFile, "utf8"));
 
   const records = JSON.parse(fs.readFileSync(jsonFile, "utf8"));
 
@@ -56,7 +60,7 @@ test.only("[SEMISKILLED] Fetch FTO Transaction Details from FTO links", async ({
 
         await page.waitForLoadState("networkidle");
 
-        const extracted = await page.evaluate(() => {
+        const extracted = await page.evaluate((workers) => {
           const clean = (str) =>
             String(str ?? "")
               .replace(/\s+/g, " ")
@@ -136,6 +140,18 @@ test.only("[SEMISKILLED] Fetch FTO Transaction Details from FTO links", async ({
           const getVal = (cells, idx) =>
             idx >= 0 ? clean(cells[idx]?.innerText) : "";
 
+          const findWorker = (jobCardOrRegNo) => {
+            const target = clean(jobCardOrRegNo).toLowerCase();
+            if (!target || !Array.isArray(workers)) return null;
+            return (
+              workers.find(
+                (w) =>
+                  clean(w.registrationNo).toLowerCase() === target ||
+                  clean(w.nregaJobcardNo).toLowerCase() === target,
+              ) ?? null
+            );
+          };
+
           const transactionDetails = [];
 
           for (let r = headerRowIdx + 1; r < rows.length; r++) {
@@ -156,12 +172,15 @@ test.only("[SEMISKILLED] Fetch FTO Transaction Details from FTO links", async ({
             const snoVal = getVal(cells, colMap.sno);
             if (!/^\d+$/.test(snoVal)) continue;
 
+            const jobCardVal = getVal(cells, colMap.jobCardNo);
+            const matchedWorker = findWorker(jobCardVal);
+
             transactionDetails.push({
               sno: Number(snoVal),
               blockName: getVal(cells, colMap.blockName),
-              panchayatName: "", // Read it from excel by mataching jobCardNo
-              panchayatCode: "", // Read it from excel by mataching jobCardNo
-              jobCardNo: getVal(cells, colMap.jobCardNo),
+              panchayatName: clean(matchedWorker?.panchayatName),
+              panchayatCode: clean(matchedWorker?.panchayatCode),
+              jobCardNo: jobCardVal,
               referenceNo: getVal(cells, colMap.referenceNo),
               transactionDate: getVal(cells, colMap.transactionDate),
               applicantName: getVal(cells, colMap.applicantName),
@@ -185,15 +204,16 @@ test.only("[SEMISKILLED] Fetch FTO Transaction Details from FTO links", async ({
           }
 
           return { transactionDetails, error: null };
-        });
+        }, workerDetails);
 
         if (extracted.error) {
           logger.warn(`FTO No. [${record.ftoNo}] warning: ${extracted.error}`);
         }
 
         results.push({
-          ...record,
-          ftoLink: url,
+          sno: record.sno,
+          ftoNo: record.ftoNo,
+          ftoLink: url || record.hyperlink,
           transactionDetails: extracted.transactionDetails,
           ...(extracted.error ? { error: extracted.error } : {}),
         });

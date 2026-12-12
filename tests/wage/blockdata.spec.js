@@ -1,8 +1,13 @@
 import { test, expect } from "@playwright/test";
 import fs from "fs";
+import path from "path";
 import XLSX from "xlsx-js-style";
 
-import { ACTIVE_FTO_REPORT, WEBLINKS } from "../../config/config.js";
+import {
+  ACTIVE_FTO_REPORT,
+  WEBLINKS,
+  getExcelDir,
+} from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
@@ -115,8 +120,8 @@ test("[WAGE] Download FTO Report for block", async ({ page }) => {
     timeout: 120000,
   });
 
-  const downloadsDir = `${process.cwd()}\\data\\block\\${targetBlockName}\\${targetFinancialYear}\\excel`;
-  const fileName = `${downloadsDir}/WageList_FTO_Report.xlsx`;
+  const downloadsDir = getExcelDir();
+  const fileName = path.join(downloadsDir, "WageList_FTO_Report.xlsx");
 
   fs.mkdirSync(downloadsDir, { recursive: true });
 
@@ -249,5 +254,5 @@ test("[WAGE] Download FTO Report for block", async ({ page }) => {
   // Save file
   XLSX.writeFile(workbook, fileName);
 
-  logger.info(`Saved block data oin file: [${fileName}]`);
+  logger.info(`Saved block data in file: [${fileName}]`);
 });

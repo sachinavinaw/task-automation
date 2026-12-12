@@ -50,6 +50,8 @@ export const ACTIVE_FTO_REPORT = {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+export const ACTIVE_DIR = path.resolve(__dirname, "..");
+export const TEST_DIR = path.resolve(__dirname, "../tests");
 // This will reliably resolve to task-automation/data
 export const DATA_OUTPUT_DIR = path.resolve(__dirname, "../data/block");
 export const MASTER_DATA_DIR = path.resolve(__dirname, "../data/master");
@@ -57,7 +59,7 @@ export const LOG_OUTPUT_DIR = path.resolve(__dirname, "../logs");
 
 export const DATE_FORMAT = "YYYYMMDD";
 
-const ACTIVE_DATA_DIR = path.join(
+export const ACTIVE_DATA_DIR = path.join(
   DATA_OUTPUT_DIR,
   ACTIVE_FTO_REPORT.BLOCK_NAME,
   ACTIVE_FTO_REPORT.FINACIAL_YEAR,

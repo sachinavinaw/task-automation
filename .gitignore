@@ -8,3 +8,4 @@ node_modules/
 /playwright/.auth/
 /data/
 /logs/
+.DS_Store

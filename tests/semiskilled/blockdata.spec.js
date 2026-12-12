@@ -1,8 +1,13 @@
 import { test, expect } from "@playwright/test";
 import fs from "fs";
+import path from "path";
 import XLSX from "xlsx-js-style";
 
-import { ACTIVE_FTO_REPORT, WEBLINKS } from "../../config/config.js";
+import {
+  ACTIVE_FTO_REPORT,
+  getExcelDir,
+  WEBLINKS,
+} from "../../config/config.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
@@ -135,8 +140,8 @@ test("[SEMISKILLED] Download FTO Report for block", async ({ page }) => {
     timeout: 120000,
   });
 
-  const downloadsDir = `${process.cwd()}\\data\\block\\${targetBlockName}\\${targetFinancialYear}\\excel`;
-  const fileName = `${downloadsDir}/SemiSkilledList_FTO_Report.xlsx`;
+  const downloadsDir = getExcelDir();
+  const fileName = path.join(downloadsDir, "SemiSkilledList_FTO_Report.xlsx");
 
   fs.mkdirSync(downloadsDir, { recursive: true });
 

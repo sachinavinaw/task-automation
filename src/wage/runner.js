@@ -1,4 +1,3 @@
-import path from "path";
 import { buildReportPaths } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 import { runPlaywrightTest } from "../../utils/testUtils.js";

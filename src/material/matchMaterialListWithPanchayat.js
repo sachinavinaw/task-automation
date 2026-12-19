@@ -1,16 +1,9 @@
 import fs from "fs";
 import path from "path";
-
-import { ACTIVE_FTO_REPORT, getJSONDir } from "../../config/config.js";
+import { getJSONDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
-const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
-const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
-const targetDistrictName = ACTIVE_FTO_REPORT.DISTRICT_NAME;
-
 const jsonDir = getJSONDir();
-
-getJSONDir;
 
 const ftoReportPath = path.join(
   jsonDir,

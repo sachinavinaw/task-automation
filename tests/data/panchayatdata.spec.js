@@ -2,11 +2,8 @@ import { test, expect } from "@playwright/test";
 import fs from "fs";
 import path from "path";
 
-import {
-  ACTIVE_FTO_REPORT,
-  WEBLINKS,
-  getExcelDir,
-} from "../../config/config.js";
+import { ACTIVE_FTO_REPORT, WEBLINKS } from "../../config/config.js";
+import { getExcelDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
 const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;

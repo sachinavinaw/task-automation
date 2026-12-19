@@ -1,7 +1,6 @@
 import { test } from "@playwright/test";
 import fs from "fs";
-
-import { getJSONDir } from "../../config/config.js";
+import { getJSONDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
 test.only("[MATERIAL] Fetch Material List Details Name from FTO links", async ({

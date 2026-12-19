@@ -2,11 +2,8 @@ import { test, expect } from "@playwright/test";
 import fs from "fs";
 import path from "path";
 
-import {
-  ACTIVE_FTO_REPORT,
-  WEBLINKS,
-  getJSONDir,
-} from "../../config/config.js";
+import { ACTIVE_FTO_REPORT, WEBLINKS } from "../../config/config.js";
+import { getJSONDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
@@ -74,7 +71,7 @@ function solveMathPuzzle(rawText) {
 test("[SEMISKILLED] Download workers details", async ({ page }) => {
   test.setTimeout(180000);
   logger.info(
-    `Executing test for block: [${targetBlockName}] and financial year: [${targetFinancialYear}]`,
+    `[SEMISKILLED] Executing test [Download Workers Details] for block: [${targetBlockName}] and financial year: [${targetFinancialYear}]`,
   );
 
   await page.goto(WEBLINKS.OLD_MNREGA_MIS_PAGE, {

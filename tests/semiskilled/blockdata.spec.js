@@ -17,7 +17,7 @@ const targetDistrictName = ACTIVE_FTO_REPORT.DISTRICT_NAME;
 test("[SEMISKILLED] Download FTO Report for block", async ({ page }) => {
   test.setTimeout(180000); // 3 minutes
   logger.info(
-    `Executing test for block: [${targetBlockName}] and financial year: [${targetFinancialYear}]`,
+    `[SEMISKILLED] Executing test [Download FTO Report] for block: [${targetBlockName}] and financial year: [${targetFinancialYear}]`,
   );
   // Open Bihar state page
   await page.goto(WEBLINKS.OLD_MNREGA_DISTRICT_PAGE, {

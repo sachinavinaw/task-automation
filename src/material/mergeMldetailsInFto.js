@@ -3,12 +3,13 @@ import path from "path";
 import fs from "fs";
 import dayjs from "dayjs";
 
+import { DATE_FORMAT } from "../../config/config.js";
 import {
-  DATE_FORMAT,
   getJSONDir,
   getExcelDir,
   getFinalReportDir,
-} from "../../config/config.js";
+} from "../../utils/pathUtils.js";
+
 import { logger } from "../../utils/logger.js";
 
 const EXCEL_FILE = path.join(getExcelDir(), "MaterialList_FTO_Report.xlsx");

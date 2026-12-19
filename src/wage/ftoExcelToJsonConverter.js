@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { readFtoExcel, saveJsonToFile } from "../../utils/excelUtils.js";
-import { getExcelDir, getJSONDir } from "../../config/config.js";
+import { getExcelDir, getJSONDir } from "../../utils/pathUtils.js";
 
 export function convertFTOExcelToJson() {
   const excelPath = path.join(getExcelDir(), "WageList_FTO_Report.xlsx");

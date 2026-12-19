@@ -1,7 +1,8 @@
 import { test } from "@playwright/test";
 import fs from "fs";
 import path from "path";
-import { ACTIVE_FTO_REPORT, getJSONDir } from "../../config/config.js";
+import { ACTIVE_FTO_REPORT } from "../../config/config.js";
+import { getJSONDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;

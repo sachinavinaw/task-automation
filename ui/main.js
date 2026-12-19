@@ -235,24 +235,36 @@ function runSingleBatch(scriptPath, batchEnv = {}, cwd = APPBASEPATH) {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
+    let settled = false;
 
-    activeChildProcess = spawn(process.execPath, [scriptPath], {
+    const childProcess = spawn(process.execPath, [scriptPath], {
       cwd,
       env: {
         ...process.env,
+        ELECTRON_RUN_AS_NODE: "1",
         ...batchEnv,
         npm_config_loglevel: "warn",
         npm_config_fund: "false",
       },
     });
+    activeChildProcess = childProcess;
 
-    activeChildProcess.stdout.on("data", (data) => {
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      if (activeChildProcess === childProcess) {
+        activeChildProcess = null;
+      }
+      resolve(result);
+    };
+
+    childProcess.stdout.on("data", (data) => {
       const text = data.toString();
       stdout += text;
       logger.debug(text.trim());
     });
 
-    activeChildProcess.stderr.on("data", (data) => {
+    childProcess.stderr.on("data", (data) => {
       const text = data.toString();
       stderr += text;
 
@@ -263,10 +275,9 @@ function runSingleBatch(scriptPath, batchEnv = {}, cwd = APPBASEPATH) {
       }
     });
 
-    activeChildProcess.on("error", (error) => {
+    childProcess.on("error", (error) => {
       logger.error(error, `Process start failed for ${scriptPath}`);
-      activeChildProcess = null;
-      resolve({
+      settle({
         success: false,
         exitCode: -1,
         stdout,
@@ -274,9 +285,8 @@ function runSingleBatch(scriptPath, batchEnv = {}, cwd = APPBASEPATH) {
       });
     });
 
-    activeChildProcess.on("close", (code) => {
-      activeChildProcess = null;
-      resolve({
+    childProcess.on("exit", (code) => {
+      settle({
         success: code === 0,
         exitCode: code,
         stdout,

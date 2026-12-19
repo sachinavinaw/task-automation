@@ -1,5 +1,14 @@
+import dayjs from "dayjs";
+import fs from "fs";
 import path from "path";
-import { ACTIVE_DATA_DIR } from "../config/config.js";
+
+import {
+  ACTIVE_DATA_DIR,
+  ACTIVE_FTO_REPORT,
+  DATE_FORMAT,
+  FINAL_REPORT_FILE_DETAILS,
+} from "../config/config.js";
+
 export const getJSONDir = () => {
   return path.join(ACTIVE_DATA_DIR, "json");
 };
@@ -9,7 +18,10 @@ export const getExcelDir = () => {
 };
 
 export const getFinalReportDir = () => {
-  return path.join(ACTIVE_DATA_DIR, "finalReport");
+  const finalReportDir = path.join(ACTIVE_DATA_DIR, "finalReport");
+  fs.mkdirSync(finalReportDir, { recursive: true });
+
+  return finalReportDir;
 };
 
 export const buildReportPaths = (baseName) => {
@@ -19,4 +31,16 @@ export const buildReportPaths = (baseName) => {
     outputDir: jsonDir,
     outputFile: path.join(jsonDir, `${baseName}.json`),
   };
+};
+
+export const getFinalReportFileDetails = (sheetName) => {
+  const timestamp = dayjs().format(DATE_FORMAT);
+  const finalReportDir = getFinalReportDir();
+
+  const outputFile = path.join(
+    finalReportDir,
+    `${timestamp}-${ACTIVE_FTO_REPORT.BLOCK_NAME}-${ACTIVE_FTO_REPORT.FINACIAL_YEAR}-${sheetName}-${FINAL_REPORT_FILE_DETAILS.FILE_NAME}`,
+  );
+
+  return outputFile;
 };

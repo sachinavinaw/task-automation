@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
 import fs from "fs";
+import path from "path";
 import XLSX from "xlsx-js-style";
-
 import { ACTIVE_FTO_REPORT, WEBLINKS } from "../../config/config.js";
+import { getExcelDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
@@ -12,7 +13,7 @@ const targetDistrictName = ACTIVE_FTO_REPORT.DISTRICT_NAME;
 test("[MATERIAL] Download FTO Report for block", async ({ page }) => {
   test.setTimeout(180000); // 3 minutes
   logger.info(
-    `Executing test for block: [${targetBlockName}] and financial year: [${targetFinancialYear}]`,
+    `[Material] Executing test [Download FTO Report] for block: [${targetBlockName}] and financial year: [${targetFinancialYear}]`,
   );
   // Open Bihar state page
   await page.goto(WEBLINKS.OLD_MNREGA_DISTRICT_PAGE, {
@@ -135,8 +136,8 @@ test("[MATERIAL] Download FTO Report for block", async ({ page }) => {
     timeout: 120000,
   });
 
-  const downloadsDir = `${process.cwd()}\\data\\block\\${targetBlockName}\\${targetFinancialYear}\\excel`;
-  const fileName = `${downloadsDir}/MaterialList_FTO_Report.xlsx`;
+  const downloadsDir = getExcelDir();
+  const fileName = path.join(downloadsDir, "MaterialList_FTO_Report.xlsx");
 
   fs.mkdirSync(downloadsDir, { recursive: true });
 

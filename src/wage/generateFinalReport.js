@@ -1,15 +1,15 @@
-import ExcelJS from "exceljs";
+import XLSX from "xlsx-js-style";
 import path from "path";
 import fs from "fs";
-import dayjs from "dayjs";
-
+import { FINAL_REPORT_FILE_DETAILS } from "../../config/config.js";
 import {
-  DATE_FORMAT,
-  getJSONDir,
   getExcelDir,
-  getFinalReportDir,
-} from "../../config/config.js";
+  getJSONDir,
+  getFinalReportFileDetails,
+} from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
+
+const SHEET_NAME = FINAL_REPORT_FILE_DETAILS.REQUIRED_SHEETS[0];
 
 const EXCEL_FILE = path.join(getExcelDir(), "WageList_FTO_Report.xlsx");
 
@@ -37,15 +37,35 @@ const config = {
   panchayatColumnWidth: 35,
 };
 
+const thinBorder = {
+  top: { style: "thin", color: { rgb: "D1D5DB" } },
+  bottom: { style: "thin", color: { rgb: "D1D5DB" } },
+  left: { style: "thin", color: { rgb: "D1D5DB" } },
+  right: { style: "thin", color: { rgb: "D1D5DB" } },
+};
+
+const groupTopBorder = {
+  ...thinBorder,
+  top: { style: "medium", color: { rgb: "475569" } },
+};
+
+const groupBottomBorder = {
+  ...thinBorder,
+  bottom: { style: "medium", color: { rgb: "475569" } },
+};
+
+const headerStyle = {
+  font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
+  fill: { fgColor: { rgb: "1E3A5F" } },
+  alignment: { horizontal: "center", vertical: "center", wrapText: true },
+  border: thinBorder,
+};
+
 function normalizeFto(value) {
   return String(value || "")
     .trim()
     .replace(/\s+/g, "")
     .toUpperCase();
-}
-
-function cloneStyle(style) {
-  return JSON.parse(JSON.stringify(style || {}));
 }
 
 function toNumberOrBlank(val, maxDecimals = null) {
@@ -63,44 +83,35 @@ function toNumberOrBlank(val, maxDecimals = null) {
   return num;
 }
 
-function toHyperlinkOrText(textVal, urlVal) {
-  const displayText =
-    textVal !== null && textVal !== undefined ? String(textVal).trim() : "";
+function toCleanUrl(urlVal) {
   const cleanUrl =
     urlVal !== null && urlVal !== undefined ? String(urlVal).trim() : "";
-
-  if (!displayText || !/^https?:\/\//i.test(cleanUrl)) {
-    return displayText;
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+    return "";
   }
-
   try {
-    const parsedUrl = new URL(cleanUrl);
-    return {
-      text: displayText,
-      hyperlink: parsedUrl.toString(),
-    };
+    return new URL(cleanUrl).toString();
   } catch {
-    return displayText;
+    return "";
   }
 }
 
-function extractCellTextAndUrl(cellValue) {
-  if (cellValue === null || cellValue === undefined) {
-    return { text: "", url: "" };
+function extractCellTextAndUrl(cellObj) {
+  const linkUrl = toCleanUrl(cellObj?.l?.Target);
+
+  if (!cellObj || cellObj.v === null || cellObj.v === undefined) {
+    return { text: "", url: linkUrl };
   }
 
-  if (typeof cellValue === "object") {
-    if (Array.isArray(cellValue.richText)) {
-      const text = cellValue.richText.map((part) => part.text || "").join("");
-      return { text: text.trim(), url: cellValue.hyperlink || "" };
-    }
-    return {
-      text: String(cellValue.text || "").trim(),
-      url: String(cellValue.hyperlink || "").trim(),
-    };
+  if (Array.isArray(cellObj.r)) {
+    const text = cellObj.r.map((part) => part.t || "").join("");
+    return { text: text.trim(), url: linkUrl };
   }
 
-  return { text: String(cellValue).trim(), url: "" };
+  return {
+    text: String(cellObj.w ?? cellObj.v ?? "").trim(),
+    url: linkUrl,
+  };
 }
 
 function createLookup(jsonData) {
@@ -136,259 +147,401 @@ function shouldSkipRow(rowNumber) {
   return config.rowsToSkip.includes(rowNumber);
 }
 
-function applyPlainTextStyle(targetCell, referenceCell) {
-  const baseStyle = cloneStyle(referenceCell?.style);
-  delete baseStyle.numFmt;
-  targetCell.style = baseStyle;
+function getGroupRowBorder(isFirstInGroup, isLastInGroup) {
+  if (isFirstInGroup && isLastInGroup) {
+    return {
+      ...thinBorder,
+      top: groupTopBorder.top,
+      bottom: groupBottomBorder.bottom,
+    };
+  }
+  if (isFirstInGroup) {
+    return groupTopBorder;
+  }
+  if (isLastInGroup) {
+    return groupBottomBorder;
+  }
+  return thinBorder;
+}
 
-  targetCell.font = {
-    ...(cloneStyle(referenceCell?.font) || {}),
-    name: referenceCell?.font?.name || "Calibri",
-    size: referenceCell?.font?.size || 11,
-    bold: false,
-    underline: false,
-    color: { argb: "FF000000" },
+function createDataCellStyle({
+  bgRgb,
+  border,
+  align = "center",
+  bold = false,
+  underline = false,
+  colorRgb = "0F172A",
+  wrapText = false,
+} = {}) {
+  return {
+    font: {
+      name: "Calibri",
+      sz: 10,
+      bold,
+      underline,
+      color: { rgb: colorRgb },
+    },
+    fill: { fgColor: { rgb: bgRgb } },
+    alignment: {
+      horizontal: align,
+      vertical: "center",
+      wrapText,
+    },
+    border: border || thinBorder,
   };
+}
 
-  targetCell.alignment = {
-    ...(cloneStyle(referenceCell?.alignment) || {}),
-    horizontal: "center",
-    vertical: "middle",
-  };
+function buildFtoGroups(sourceSheet, startRow, endRow, ftoSourceColIndex) {
+  const dataRowNumbers = [];
+  for (let r = startRow; r <= endRow; r++) {
+    if (r === 1 || shouldSkipRow(r)) continue;
+    dataRowNumbers.push(r);
+  }
+
+  const groups = [];
+  for (const rowNumber of dataRowNumbers) {
+    const ftoCellRef = XLSX.utils.encode_cell({
+      r: rowNumber - 1,
+      c: ftoSourceColIndex - 1,
+    });
+    const { text: ftoNo } = extractCellTextAndUrl(sourceSheet[ftoCellRef]);
+    const key = normalizeFto(ftoNo) || `__ROW_${rowNumber}`;
+
+    const prevGroup = groups[groups.length - 1];
+    if (prevGroup && prevGroup.key === key && normalizeFto(ftoNo)) {
+      prevGroup.rowNumbers.push(rowNumber);
+    } else {
+      groups.push({ key, rowNumbers: [rowNumber] });
+    }
+  }
+
+  return groups;
+}
+
+function buildSheetJsWorksheet(sourceSheet, lookup) {
+  const range = XLSX.utils.decode_range(sourceSheet["!ref"] || "A1:A1");
+  const startRow = range.s.r + 1; // 1-based row number
+  const endRow = range.e.r + 1;
+  const startCol = range.s.c + 1; // 1-based column number
+  const endCol = range.e.c + 1;
+
+  //------------------------------------------
+  // Read Header Row (Row 1)
+  //------------------------------------------
+  const headerMap = [];
+  for (let colNum = startCol; colNum <= endCol; colNum++) {
+    const cellRef = XLSX.utils.encode_cell({ r: 0, c: colNum - 1 });
+    const { text } = extractCellTextAndUrl(sourceSheet[cellRef]);
+    headerMap.push({
+      name: text,
+      index: colNum,
+    });
+  }
+
+  //------------------------------------------
+  // Build Output Structure
+  //------------------------------------------
+  const outputColumns = [];
+  let ftoSourceColIndex = 4;
+
+  for (const header of headerMap) {
+    if (config.columnsToSkip.includes(header.name)) {
+      continue;
+    }
+
+    outputColumns.push(header);
+
+    if (header.name === "FTO No.") {
+      ftoSourceColIndex = header.index;
+
+      outputColumns.push({
+        name: "Block Name",
+        inserted: true,
+      });
+
+      outputColumns.push({
+        name: "Panchayat Name",
+        inserted: true,
+      });
+    }
+  }
+
+  const ws = {};
+  const merges = [];
+  const rowHeights = [{ hpt: 30 }];
+  const sourceRowsMeta = sourceSheet["!rows"] || [];
+
+  // Write Header Row (Row 1)
+  if (startRow <= endRow) {
+    const headerMeta = sourceRowsMeta[0];
+    rowHeights[0] = headerMeta?.hpt
+      ? { hpt: Math.max(headerMeta.hpt, 30) }
+      : { hpt: 30 };
+
+    outputColumns.forEach((column, cIdx) => {
+      const targetCellRef = XLSX.utils.encode_cell({ r: 0, c: cIdx });
+      ws[targetCellRef] = {
+        v: column.name,
+        t: "s",
+        s: headerStyle,
+      };
+    });
+  }
+
+  //------------------------------------------
+  // Populate Rows Grouped by FTO
+  //------------------------------------------
+  const groups = buildFtoGroups(
+    sourceSheet,
+    startRow,
+    endRow,
+    ftoSourceColIndex,
+  );
+  let targetRowNumber = 2;
+
+  groups.forEach((group, groupIdx) => {
+    const groupBgRgb = groupIdx % 2 === 0 ? "F8FAFC" : "EEF2F6";
+    const groupStartRowIdx = targetRowNumber - 1;
+
+    group.rowNumbers.forEach((sourceRowNumber, idxInGroup) => {
+      const isFirstInGroup = idxInGroup === 0;
+      const isLastInGroup = idxInGroup === group.rowNumbers.length - 1;
+      const cellBorder = getGroupRowBorder(isFirstInGroup, isLastInGroup);
+
+      const rIdx = targetRowNumber++ - 1;
+      let targetColumnNumber = 1;
+
+      const ftoSourceCellRef = XLSX.utils.encode_cell({
+        r: sourceRowNumber - 1,
+        c: ftoSourceColIndex - 1,
+      });
+      const ftoSourceCell = sourceSheet[ftoSourceCellRef];
+
+      for (const column of outputColumns) {
+        const cIdx = targetColumnNumber - 1;
+        const targetCellRef = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+
+        if (column.inserted) {
+          targetColumnNumber++;
+
+          const { text: ftoNo } = extractCellTextAndUrl(ftoSourceCell);
+          const match = lookup.get(normalizeFto(ftoNo));
+          const insertedVal =
+            column.name === "Block Name"
+              ? match?.blockName || ""
+              : match?.panchayatName || "";
+
+          ws[targetCellRef] = {
+            v: isFirstInGroup ? insertedVal : "",
+            t: "s",
+            s: createDataCellStyle({
+              bgRgb: groupBgRgb,
+              border: cellBorder,
+              align: column.name === "Panchayat Name" ? "left" : "center",
+              wrapText: column.name === "Panchayat Name",
+            }),
+          };
+          continue;
+        }
+
+        const sourceCellRef = XLSX.utils.encode_cell({
+          r: sourceRowNumber - 1,
+          c: column.index - 1,
+        });
+        const sourceCell = sourceSheet[sourceCellRef];
+        targetColumnNumber++;
+
+        const { text: rawText, url: rawUrl } =
+          extractCellTextAndUrl(sourceCell);
+
+        // Format Amount(In Rs.) & Total Processed Amount(In Rs.) as numbers with #,##0.00
+        if (config.amountColumns.has(column.name)) {
+          const numericVal = toNumberOrBlank(rawText, 2);
+          const isNum = typeof numericVal === "number";
+          ws[targetCellRef] = {
+            v: numericVal,
+            t: isNum ? "n" : "s",
+            ...(isNum ? { z: "#,##0.00" } : {}),
+            s: createDataCellStyle({
+              bgRgb: groupBgRgb,
+              border: cellBorder,
+              align: "right",
+              bold: true,
+            }),
+          };
+          continue;
+        }
+
+        // Preserve hyperlink only on FTO No.
+        if (column.name === "FTO No.") {
+          const hasLink = Boolean(rawText && rawUrl);
+          ws[targetCellRef] = {
+            v: rawText,
+            t: "s",
+            ...(hasLink
+              ? {
+                  l: {
+                    Target: rawUrl,
+                    Tooltip: `Open FTO ${rawText} in MGNREGA portal`,
+                  },
+                }
+              : {}),
+            s: createDataCellStyle({
+              bgRgb: groupBgRgb,
+              border: cellBorder,
+              align: "center",
+              bold: true,
+              underline: hasLink,
+              colorRgb: hasLink ? "0563C1" : "1E293B",
+            }),
+          };
+          continue;
+        }
+
+        if (column.name === "SNo") {
+          const numVal = toNumberOrBlank(rawText);
+          const isNum = typeof numVal === "number";
+          ws[targetCellRef] = {
+            v: numVal,
+            t: isNum ? "n" : "s",
+            s: createDataCellStyle({
+              bgRgb: groupBgRgb,
+              border: cellBorder,
+              align: "center",
+              bold: true,
+            }),
+          };
+        } else {
+          ws[targetCellRef] = {
+            v: rawText,
+            t: "s",
+            s: createDataCellStyle({
+              bgRgb: groupBgRgb,
+              border: cellBorder,
+              align: "center",
+            }),
+          };
+        }
+      }
+
+      const srcRowMeta = sourceRowsMeta[sourceRowNumber - 1];
+      rowHeights[rIdx] = srcRowMeta?.hpt
+        ? { hpt: Math.max(srcRowMeta.hpt, 21) }
+        : { hpt: 21 };
+    });
+
+    const groupEndRowIdx = targetRowNumber - 2;
+    if (groupEndRowIdx > groupStartRowIdx) {
+      outputColumns.forEach((col, cIdx) => {
+        if (col.inserted) {
+          merges.push({
+            s: { r: groupStartRowIdx, c: cIdx },
+            e: { r: groupEndRowIdx, c: cIdx },
+          });
+        }
+      });
+    }
+  });
+
+  //------------------------------------------
+  // Column Widths
+  //------------------------------------------
+  const sourceColsMeta = sourceSheet["!cols"] || [];
+  const cols = [];
+
+  for (const column of outputColumns) {
+    if (column.inserted) {
+      cols.push({
+        wch:
+          column.name === "Block Name"
+            ? config.blockColumnWidth
+            : config.panchayatColumnWidth,
+      });
+      continue;
+    }
+
+    const srcCol = sourceColsMeta[column.index - 1];
+    if (srcCol?.wch) {
+      cols.push({ wch: Math.max(srcCol.wch, 14) });
+    } else if (srcCol?.wpx) {
+      cols.push({ wpx: srcCol.wpx });
+    } else {
+      cols.push({ wch: 16 });
+    }
+  }
+
+  const lastRowIdx = Math.max(targetRowNumber - 2, 0);
+  const lastColIdx = Math.max(outputColumns.length - 1, 0);
+
+  ws["!ref"] = XLSX.utils.encode_range({
+    s: { r: 0, c: 0 },
+    e: { r: lastRowIdx, c: lastColIdx },
+  });
+
+  if (merges.length > 0) {
+    ws["!merges"] = merges;
+  }
+
+  if (cols.length > 0) {
+    ws["!cols"] = cols;
+  }
+
+  if (rowHeights.length > 0) {
+    ws["!rows"] = rowHeights;
+  }
+
+  //------------------------------------------
+  // Freeze Header Row
+  //------------------------------------------
+  ws["!views"] = [
+    {
+      state: "frozen",
+      xSplit: 0,
+      ySplit: 1,
+      topLeftCell: "A2",
+      activePane: "bottomLeft",
+    },
+  ];
+
+  return ws;
 }
 
 export async function mergeExcel() {
   try {
-    const timestamp = dayjs().format(DATE_FORMAT);
-    const outputDir = getFinalReportDir();
-
-    await fs.promises.mkdir(outputDir, {
-      recursive: true,
-    });
-
-    const outputFile = path.join(
-      outputDir,
-      `${timestamp}_WageList_FTO_Report_With_Panchayat.xlsx`,
-    );
+    const outputFile = getFinalReportFileDetails(SHEET_NAME);
+    fs.mkdirSync(path.dirname(outputFile), { recursive: true });
 
     const rawJson = await fs.promises.readFile(JSON_FILE, "utf8");
     const jsonData = JSON.parse(rawJson);
     const lookup = createLookup(jsonData);
 
-    const sourceWorkbook = new ExcelJS.Workbook();
-    await sourceWorkbook.xlsx.readFile(EXCEL_FILE);
-
-    const sourceSheet = sourceWorkbook.worksheets[0];
-
-    const targetWorkbook = new ExcelJS.Workbook();
-    const targetSheet = targetWorkbook.addWorksheet(sourceSheet.name);
-
-    //------------------------------------------
-    // Read Header Row
-    //------------------------------------------
-    const headerRow = sourceSheet.getRow(1);
-    const headerMap = [];
-
-    headerRow.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
-      const { text } = extractCellTextAndUrl(cell.value);
-      headerMap.push({
-        name: text,
-        index: columnNumber,
-      });
+    const sourceWorkbook = XLSX.readFile(EXCEL_FILE, {
+      cellStyles: true,
+      cellNF: true,
     });
+    const sourceSheetName = sourceWorkbook.SheetNames[0];
+    const sourceSheet = sourceWorkbook.Sheets[sourceSheetName];
 
-    //------------------------------------------
-    // Build Output Structure
-    //------------------------------------------
-    const outputColumns = [];
-    let ftoSourceColIndex = 4;
+    const ws = buildSheetJsWorksheet(sourceSheet, lookup);
 
-    for (const header of headerMap) {
-      if (config.columnsToSkip.includes(header.name)) {
-        continue;
-      }
+    const fileExists = fs.existsSync(outputFile);
+    const wb = fileExists
+      ? XLSX.readFile(outputFile, {
+          cellStyles: true,
+          cellNF: true,
+        })
+      : XLSX.utils.book_new();
 
-      outputColumns.push(header);
-
-      if (header.name === "FTO No.") {
-        ftoSourceColIndex = header.index;
-
-        outputColumns.push({
-          name: "Block Name",
-          inserted: true,
-        });
-
-        outputColumns.push({
-          name: "Panchayat Name",
-          inserted: true,
-        });
-      }
+    if (wb.SheetNames.includes(SHEET_NAME)) {
+      wb.Sheets[SHEET_NAME] = ws;
+    } else {
+      XLSX.utils.book_append_sheet(wb, ws, SHEET_NAME);
     }
 
-    //------------------------------------------
-    // Copy All Rows
-    //------------------------------------------
-    let targetRowNumber = 1;
-
-    sourceSheet.eachRow(
-      { includeEmpty: true },
-      (sourceRow, sourceRowNumber) => {
-        if (shouldSkipRow(sourceRowNumber)) {
-          return;
-        }
-
-        const targetRow = targetSheet.getRow(targetRowNumber++);
-        let targetColumnNumber = 1;
-
-        for (const column of outputColumns) {
-          if (column.inserted) {
-            const targetCell = targetRow.getCell(targetColumnNumber++);
-            const styleRef = sourceRow.getCell(ftoSourceColIndex);
-
-            if (sourceRowNumber === 1) {
-              targetCell.value = column.name;
-              targetCell.style = cloneStyle(styleRef.style);
-              if (styleRef.font) targetCell.font = cloneStyle(styleRef.font);
-              if (styleRef.fill) targetCell.fill = cloneStyle(styleRef.fill);
-              if (styleRef.border)
-                targetCell.border = cloneStyle(styleRef.border);
-              if (styleRef.alignment) {
-                targetCell.alignment = cloneStyle(styleRef.alignment);
-              }
-              continue;
-            }
-
-            const ftoCell = sourceRow.getCell(ftoSourceColIndex);
-            const { text: ftoNo } = extractCellTextAndUrl(ftoCell.value);
-            const match = lookup.get(normalizeFto(ftoNo));
-
-            // Plain string only (no hyperlink) for Block Name and Panchayat Name
-            targetCell.value =
-              column.name === "Block Name"
-                ? match?.blockName || ""
-                : match?.panchayatName || "";
-
-            applyPlainTextStyle(targetCell, sourceRow.getCell(1));
-            continue;
-          }
-
-          const sourceCell = sourceRow.getCell(column.index);
-          const targetCell = targetRow.getCell(targetColumnNumber++);
-
-          targetCell.style = cloneStyle(sourceCell.style);
-          if (sourceCell.font) targetCell.font = cloneStyle(sourceCell.font);
-          if (sourceCell.fill) targetCell.fill = cloneStyle(sourceCell.fill);
-          if (sourceCell.border)
-            targetCell.border = cloneStyle(sourceCell.border);
-          if (sourceCell.alignment) {
-            targetCell.alignment = cloneStyle(sourceCell.alignment);
-          }
-          if (sourceCell.note) {
-            targetCell.note = sourceCell.note;
-          }
-
-          // Header row
-          if (sourceRowNumber === 1) {
-            targetCell.value = column.name;
-            continue;
-          }
-
-          const { text: rawText, url: rawUrl } = extractCellTextAndUrl(
-            sourceCell.value,
-          );
-
-          // Format Amount(In Rs.) & Total Processed Amount(In Rs.) as numbers with #,##0.00
-          if (config.amountColumns.has(column.name)) {
-            const numericVal = toNumberOrBlank(rawText, 2);
-            targetCell.value = numericVal;
-            if (typeof numericVal === "number") {
-              targetCell.numFmt = "#,##0.00";
-            }
-            continue;
-          }
-
-          // Preserve hyperlink only on FTO No.
-          if (column.name === "FTO No.") {
-            const linkOrText = toHyperlinkOrText(rawText, rawUrl);
-            targetCell.value = linkOrText;
-            if (
-              linkOrText &&
-              typeof linkOrText === "object" &&
-              linkOrText.hyperlink
-            ) {
-              targetCell.font = {
-                ...(cloneStyle(sourceCell.font) || {}),
-                name: sourceCell.font?.name || "Calibri",
-                size: sourceCell.font?.size || 11,
-                underline: true,
-                color: { argb: "FF0563C1" },
-              };
-            }
-            continue;
-          }
-
-          // Keep remaining columns (SNo, District Code, Block Code, Signatory Date) clean
-          if (column.name === "SNo") {
-            targetCell.value = toNumberOrBlank(rawText);
-          } else {
-            targetCell.value = rawText;
-          }
-        }
-      },
+    XLSX.writeFile(wb, outputFile);
+    logger.info(
+      `File ${fileExists ? "updated" : "created"}: [${outputFile}] (sheet: [${SHEET_NAME}])`,
     );
-
-    //------------------------------------------
-    // Column Widths
-    //------------------------------------------
-    let targetColIndex = 1;
-
-    for (const column of outputColumns) {
-      if (column.inserted) {
-        targetSheet.getColumn(targetColIndex).width =
-          column.name === "Block Name"
-            ? config.blockColumnWidth
-            : config.panchayatColumnWidth;
-        targetColIndex++;
-        continue;
-      }
-
-      const width = sourceSheet.getColumn(column.index).width;
-      targetSheet.getColumn(targetColIndex).width = width;
-      targetColIndex++;
-    }
-
-    //------------------------------------------
-    // Row Heights
-    //------------------------------------------
-    let targetHeightRow = 1;
-
-    sourceSheet.eachRow({ includeEmpty: true }, (row, rowNumber) => {
-      if (shouldSkipRow(rowNumber)) {
-        return;
-      }
-
-      if (row.height) {
-        targetSheet.getRow(targetHeightRow).height = row.height;
-      }
-
-      targetHeightRow++;
-    });
-
-    //------------------------------------------
-    // Freeze Header
-    //------------------------------------------
-    targetSheet.views = [
-      {
-        state: "frozen",
-        ySplit: 1,
-      },
-    ];
-
-    //------------------------------------------
-    // Save
-    //------------------------------------------
-    await targetWorkbook.xlsx.writeFile(outputFile);
-    logger.info(`File created: [${outputFile}]`);
     return outputFile;
   } catch (error) {
     logger.error(`Failed to merge Excel report: ${error.message}`);

@@ -1,11 +1,9 @@
 import { test, expect } from "@playwright/test";
 import fs from "fs";
+import path from "path";
 
-import {
-  ACTIVE_FTO_REPORT,
-  WEBLINKS,
-  getJSONDir,
-} from "../../config/config.js";
+import { ACTIVE_FTO_REPORT, WEBLINKS } from "../../config/config.js";
+import { getJSONDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
@@ -18,7 +16,7 @@ test("[MATERIAL] Download Financial Release Report for block", async ({
 }) => {
   test.setTimeout(180000); // 3 minutes
   logger.info(
-    `Executing test for block: [${targetBlockName}] and financial year: [${targetFinancialYear}]`,
+    `[Material] Executing test [Download Financial Release Report] for block: [${targetBlockName}] and financial year: [${targetFinancialYear}]`,
   );
 
   // Open Bihar state page
@@ -90,12 +88,16 @@ test("[MATERIAL] Download Financial Release Report for block", async ({
   });
   await financialStatementLink.click();
 
+  const escapeRegExp = (str) =>
+    String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  const fyHeadingRegex = new RegExp(
+    `Financial Performance Under (?:M?GN?REGA|NREGA) during the Financial Year\\s+${escapeRegExp(targetFinancialYear)}`,
+    "i",
+  );
+
   // Wait for the next page to load with the dynamic financial year text
-  await expect(
-    page.getByText(
-      `Financial Performance Under MGNREGA during the Financial Year ${targetFinancialYear}`,
-    ),
-  ).toBeVisible({
+  await expect(page.getByText(fyHeadingRegex).first()).toBeVisible({
     timeout: 120000,
   });
 
@@ -323,7 +325,10 @@ test("[MATERIAL] Download Financial Release Report for block", async ({
     recursive: true,
   });
 
-  const jsonFile = `${jsonDir}/MaterialList_financial_Release_Data.json`;
+  const jsonFile = path.join(
+    jsonDir,
+    "MaterialList_financial_Release_Data.json",
+  );
   const chunkSize = 10;
 
   const saveProgress = () => {

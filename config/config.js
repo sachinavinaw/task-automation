@@ -83,3 +83,8 @@ export const WEBLINKS = {
   OLD_MNREGA_MIS_PAGE:
     "https://mnregaweb4.dord.gov.in/netnregarep/MISreport4.aspx",
 };
+
+export const FINAL_REPORT_FILE_DETAILS = {
+  FILE_NAME: "FinalReport.xlsx",
+  REQUIRED_SHEETS: ["WageList", "MaterialList", "SemiSkilledList"],
+};

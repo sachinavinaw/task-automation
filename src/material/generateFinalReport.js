@@ -1,440 +1,490 @@
-import fs from "fs";
+import XLSX from "xlsx-js-style";
 import path from "path";
-import ExcelJS from "exceljs";
-import dayjs from "dayjs";
+import fs from "fs";
 
+import { FINAL_REPORT_FILE_DETAILS } from "../../config/config.js";
 import {
-  DATE_FORMAT,
+  getExcelDir,
   getJSONDir,
-  getFinalReportDir,
-} from "../../config/config.js";
+  getFinalReportFileDetails,
+} from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
-const jsonDir = getJSONDir();
-const finalReportDir = getFinalReportDir();
+const SHEET_NAME = FINAL_REPORT_FILE_DETAILS.REQUIRED_SHEETS[1];
 
-const ftoFilePath = path.join(
-  jsonDir,
+const EXCEL_FILE = path.join(getExcelDir(), "MaterialList_FTO_Report.xlsx");
+const JSON_FILE = path.join(
+  getJSONDir(),
   "MaterialList_FTO_Report_With_Details.json",
 );
 
-const financialFilePath = path.join(
-  jsonDir,
-  "MaterialList_financial_Release_Data.json",
-);
+const config = {
+  rowsToSkip: [2],
+  columnsToSkip: [],
+  columnWidths: {
+    "Voucher No": 18,
+    "Reference No": 34,
+    Amount: 16,
+  },
+};
 
-const finalReportFile = path.join(
-  finalReportDir,
-  `${dayjs().format(DATE_FORMAT)}-MaterialList_Panchayat_FTO_Financial_Report.xlsx`,
-);
+const thinBorder = {
+  top: { style: "thin", color: { rgb: "D1D5DB" } },
+  bottom: { style: "thin", color: { rgb: "D1D5DB" } },
+  left: { style: "thin", color: { rgb: "D1D5DB" } },
+  right: { style: "thin", color: { rgb: "D1D5DB" } },
+};
 
-function toNumberOrBlank(val, maxDecimals = null) {
-  if (val === null || val === undefined || val === "") {
+const groupTopBorder = {
+  ...thinBorder,
+  top: { style: "medium", color: { rgb: "475569" } },
+};
+
+const groupBottomBorder = {
+  ...thinBorder,
+  bottom: { style: "medium", color: { rgb: "475569" } },
+};
+
+const headerStyle = {
+  font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
+  fill: { fgColor: { rgb: "1E3A5F" } }, // Deep Navy
+  alignment: { horizontal: "center", vertical: "center", wrapText: true },
+  border: thinBorder,
+};
+
+function normalizeFto(value) {
+  return String(value || "")
+    .trim()
+    .replace(/\s+/g, "")
+    .toUpperCase();
+}
+
+function toCleanUrl(urlVal) {
+  const cleanUrl =
+    urlVal !== null && urlVal !== undefined ? String(urlVal).trim() : "";
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
     return "";
   }
-  var num = Number(String(val).replace(/,/g, "").trim());
-  if (!Number.isFinite(num)) {
-    return val;
-  }
-  if (typeof maxDecimals === "number") {
-    var factor = Math.pow(10, maxDecimals);
-    return Math.round((num + Number.EPSILON) * factor) / factor;
-  }
-  return num;
-}
-
-function compareBillNoAsc(a, b) {
-  var billA =
-    a && a.billNo !== null && a.billNo !== undefined
-      ? String(a.billNo).trim()
-      : "";
-  var billB =
-    b && b.billNo !== null && b.billNo !== undefined
-      ? String(b.billNo).trim()
-      : "";
-  return billA.localeCompare(billB, undefined, {
-    numeric: true,
-    sensitivity: "base",
-  });
-}
-
-function toHyperlinkOrText(textVal, urlVal) {
-  var displayText =
-    textVal !== null && textVal !== undefined ? String(textVal).trim() : "";
-  var cleanUrl =
-    urlVal !== null && urlVal !== undefined ? String(urlVal).trim() : "";
-
-  if (!displayText || !/^https?:\/\//i.test(cleanUrl)) {
-    return displayText;
-  }
-
   try {
-    var parsedUrl = new URL(cleanUrl);
-    return {
-      text: displayText,
-      hyperlink: parsedUrl.toString(),
-    };
+    return new URL(cleanUrl).toString();
   } catch {
-    return displayText;
+    return "";
   }
 }
 
-function mergeAndExportWithExcelJS(financialData, ftoData, fileName, callback) {
-  var outputFileName = fileName || "Merged_Material_Report.xlsx";
-  var ftoByVoucher = {};
+function extractCellTextAndUrl(cellObj) {
+  const linkUrl = toCleanUrl(cellObj?.l?.Target);
 
-  var i, j, k;
-  var ftoItem, detailsList, detail, voucherKey;
-  var panchayat, expList, sortedExpList, uniqueExpList, exp;
-  var matchedFto, ftoRowsToEmit, ftoEntry;
-  var panchayatStartRow, panchayatEndRow, expStartRow, expEndRow, colIdx;
-  var seenWorkCodes = {};
-  var maxFtoNoLen = "FTO No".length;
-  var maxFtoRefLen = "FTO Reference No".length;
-
-  // Normalize arrays in case an object wrapper was passed
-  if (financialData && !Array.isArray(financialData) && financialData.data) {
-    financialData = financialData.data;
-  }
-  if (ftoData && !Array.isArray(ftoData) && ftoData.data) {
-    ftoData = ftoData.data;
+  if (!cellObj || cellObj.v === null || cellObj.v === undefined) {
+    return { text: "", url: linkUrl };
   }
 
-  financialData = Array.isArray(financialData) ? financialData : [];
-  ftoData = Array.isArray(ftoData) ? ftoData : [];
-
-  // Step 1: Group FTO details by voucherNo
-  for (i = 0; i < ftoData.length; i++) {
-    ftoItem = ftoData[i] || {};
-    detailsList =
-      (ftoItem.materialListDetails && ftoItem.materialListDetails.details) ||
-      ftoItem.details ||
-      [];
-
-    for (j = 0; j < detailsList.length; j++) {
-      detail = detailsList[j] || {};
-      if (!detail.voucherNo) {
-        continue;
-      }
-
-      voucherKey = String(detail.voucherNo).trim().toLowerCase();
-      if (!voucherKey) {
-        continue;
-      }
-
-      if (!ftoByVoucher[voucherKey]) {
-        ftoByVoucher[voucherKey] = [];
-      }
-
-      ftoByVoucher[voucherKey].push({
-        ftoNo: ftoItem.ftoNo ? String(ftoItem.ftoNo).trim() : "",
-        ftoLink: ftoItem.ftoLink ? String(ftoItem.ftoLink).trim() : "",
-        referenceNo: detail.referenceNo
-          ? String(detail.referenceNo).trim()
-          : "",
-        ftoAmount: detail.amount !== undefined ? detail.amount : "",
-        ftoPanchayatName: detail.panchayatName
-          ? String(detail.panchayatName).trim()
-          : "",
-      });
-    }
+  if (Array.isArray(cellObj.r)) {
+    const text = cellObj.r.map((part) => part.t || "").join("");
+    return { text: text.trim(), url: linkUrl };
   }
 
-  // Step 2: Create Workbook and Worksheet
-  var workbook = new ExcelJS.Workbook();
-  var worksheet = workbook.addWorksheet("Merged Data");
+  return {
+    text: String(cellObj.w ?? cellObj.v ?? "").trim(),
+    url: linkUrl,
+  };
+}
 
-  worksheet.columns = [
-    { header: "S.No", key: "sNo", width: 8 },
-    { header: "Panchayat Name", key: "panchayatName", width: 25 },
-    { header: "On Material \n(in Lakhs)", key: "onMaterial", width: 15 },
-    { header: "Tax (Panchayat)\n (in Lakhs)", key: "panchayatTax", width: 16 },
-    { header: "FTO No", key: "ftoNo", width: 32 },
-    { header: "FTO Reference No", key: "ftoRefNo", width: 22 },
-    { header: "FTO Amount", key: "ftoAmount", width: 15 },
-    { header: "Work Code", key: "workCode", width: 32 },
-    { header: "Voucher No", key: "voucherNo", width: 17.3 },
-    { header: "Bill No", key: "billNo", width: 18 },
-    { header: "Bill Date", key: "billDate", width: 14 },
-    { header: "Payment Date", key: "paymentDate", width: 14 },
-    { header: "Bill Amount", key: "billAmount", width: 15 },
-    { header: "Bill Taxes", key: "billTaxes", width: 14 },
-    { header: "Total Cash Payment", key: "totalCashPayment", width: 18 },
-  ];
+function createLookup(jsonData) {
+  const lookup = new Map();
+  if (!Array.isArray(jsonData)) return lookup;
 
-  // Format Header Row matching sample workbook
-  var headerRow = worksheet.getRow(1);
-  headerRow.height = 30;
-  headerRow.eachCell(function (cell, colNumber) {
-    cell.font = {
+  for (const item of jsonData) {
+    if (!item || !item.ftoNo) continue;
+
+    const ml = item.materialListDetails || {};
+    const details = Array.isArray(ml.details) ? ml.details : [];
+
+    lookup.set(normalizeFto(item.ftoNo), {
+      totalAmount: ml.totalAmount ?? "",
+      details: details.map((d) => ({
+        sNo: d.sNo ?? "",
+        referenceNo: d.referenceNo ? String(d.referenceNo) : "",
+        voucherNo: d.voucherNo ? String(d.voucherNo) : "",
+        amount:
+          d.amount !== undefined && d.amount !== null ? Number(d.amount) : "",
+      })),
+    });
+  }
+
+  return lookup;
+}
+
+function shouldSkipRow(rowNumber) {
+  if (rowNumber === 1) return false;
+  return config.rowsToSkip.includes(rowNumber);
+}
+
+function getGroupRowBorder(isFirstInGroup, isLastInGroup) {
+  if (isFirstInGroup && isLastInGroup) {
+    return {
+      ...thinBorder,
+      top: groupTopBorder.top,
+      bottom: groupBottomBorder.bottom,
+    };
+  }
+  if (isFirstInGroup) return groupTopBorder;
+  if (isLastInGroup) return groupBottomBorder;
+  return thinBorder;
+}
+
+function createDataCellStyle({
+  bgRgb,
+  border,
+  align = "center",
+  bold = false,
+  underline = false,
+  colorRgb = "0F172A",
+  wrapText = false,
+} = {}) {
+  return {
+    font: {
       name: "Calibri",
-      size: 11,
-      bold: true,
-      color: { argb: "FFFFFFFF" },
-    };
-    cell.fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: "FF2F5597" },
-    };
-    cell.alignment = {
-      horizontal: "center",
-      vertical: "middle",
-      wrapText: colNumber === 3 || colNumber === 4,
-    };
-  });
+      sz: 10,
+      bold,
+      underline,
+      color: { rgb: colorRgb },
+    },
+    fill: { fgColor: { rgb: bgRgb } },
+    alignment: {
+      horizontal: align,
+      vertical: "center",
+      wrapText,
+    },
+    border: border || thinBorder,
+  };
+}
 
-  // Step 3: Merge financial release data with matching FTO records (unique Work Code, one row per FTO)
-  for (i = 0; i < financialData.length; i++) {
-    panchayat = financialData[i] || {};
-    expList =
-      (panchayat.expenditures && panchayat.expenditures.expenditureDetails) ||
-      panchayat.expenditureDetails ||
-      [];
+function buildSheetJsWorksheet(sourceSheet, lookup) {
+  const range = XLSX.utils.decode_range(sourceSheet["!ref"] || "A1:A1");
+  const startRow = range.s.r + 1;
+  const endRow = range.e.r + 1;
+  const startCol = range.s.c + 1;
+  const endCol = range.e.c + 1;
 
-    if (expList.length === 0) {
+  // 1. Read Header Row & Locate FTO Column
+  const headerMap = [];
+  let ftoColIndex = 4;
+
+  for (let colNum = startCol; colNum <= endCol; colNum++) {
+    const cellRef = XLSX.utils.encode_cell({ r: 0, c: colNum - 1 });
+    const { text: colName } = extractCellTextAndUrl(sourceSheet[cellRef]);
+    if (colName === "FTO No.") ftoColIndex = colNum;
+    headerMap.push({ name: colName, index: colNum });
+  }
+
+  // 2. Build Output Column Structure
+  const outputColumns = [];
+  for (const header of headerMap) {
+    if (!config.columnsToSkip.includes(header.name)) {
+      outputColumns.push(header);
+    }
+  }
+  outputColumns.push(
+    { name: "Voucher No", inserted: true },
+    { name: "Reference No", inserted: true },
+    { name: "Amount", inserted: true },
+  );
+
+  const ws = {};
+  const merges = [];
+  const rowHeights = [{ hpt: 30 }];
+  const sourceRowsMeta = sourceSheet["!rows"] || [];
+
+  // 3. Populate Rows Grouped by FTO
+  let targetRowNumber = 1;
+  let groupIdx = 0;
+
+  for (
+    let sourceRowNumber = startRow;
+    sourceRowNumber <= endRow;
+    sourceRowNumber++
+  ) {
+    if (shouldSkipRow(sourceRowNumber)) continue;
+
+    const srcRowMeta = sourceRowsMeta[sourceRowNumber - 1];
+
+    // Header Row (Row 1)
+    if (sourceRowNumber === 1) {
+      targetRowNumber++;
+      rowHeights[0] = srcRowMeta?.hpt
+        ? { hpt: Math.max(srcRowMeta.hpt, 30) }
+        : { hpt: 30 };
+
+      outputColumns.forEach((col, cIdx) => {
+        const targetCellRef = XLSX.utils.encode_cell({ r: 0, c: cIdx });
+        ws[targetCellRef] = {
+          v: col.name,
+          t: "s",
+          s: headerStyle,
+        };
+      });
       continue;
     }
 
-    // Sort billNo ascending, then retain only unique Work Code rows
-    sortedExpList = expList.slice().sort(compareBillNoAsc);
-    uniqueExpList = [];
+    const ftoCell =
+      sourceSheet[
+        XLSX.utils.encode_cell({
+          r: sourceRowNumber - 1,
+          c: ftoColIndex - 1,
+        })
+      ];
+    const { text: ftoNo } = extractCellTextAndUrl(ftoCell);
+    const match = lookup.get(normalizeFto(ftoNo));
+    const details = match?.details?.length ? match.details : [null];
 
-    for (j = 0; j < sortedExpList.length; j++) {
-      exp = sortedExpList[j] || {};
-      var rawWorkCode = exp.workCode ? String(exp.workCode).trim() : "";
-      var workCodeKey = rawWorkCode.toLowerCase();
+    const groupStartRowIdx = targetRowNumber - 1;
+    const groupBgRgb = groupIdx % 2 === 0 ? "F8FAFC" : "EEF2F6";
+    groupIdx++;
 
-      if (workCodeKey) {
-        if (seenWorkCodes[workCodeKey]) {
-          continue;
-        }
-        seenWorkCodes[workCodeKey] = true;
-      }
+    details.forEach((detailItem, detailIndex) => {
+      const isFirstInGroup = detailIndex === 0;
+      const isLastInGroup = detailIndex === details.length - 1;
+      const cellBorder = getGroupRowBorder(isFirstInGroup, isLastInGroup);
 
-      uniqueExpList.push(exp);
-    }
+      const rIdx = targetRowNumber++ - 1;
+      rowHeights[rIdx] =
+        isFirstInGroup && srcRowMeta?.hpt
+          ? { hpt: Math.max(srcRowMeta.hpt, 21) }
+          : { hpt: 21 };
 
-    if (uniqueExpList.length === 0) {
-      continue;
-    }
+      outputColumns.forEach((col, cIdx) => {
+        const targetCellRef = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
 
-    panchayatStartRow = worksheet.rowCount + 1;
-
-    for (j = 0; j < uniqueExpList.length; j++) {
-      exp = uniqueExpList[j] || {};
-      voucherKey = exp.voucherNo
-        ? String(exp.voucherNo).trim().toLowerCase()
-        : "";
-      matchedFto = voucherKey ? ftoByVoucher[voucherKey] || [] : [];
-
-      ftoRowsToEmit = matchedFto.length > 0 ? matchedFto : [null];
-      expStartRow = worksheet.rowCount + 1;
-
-      for (k = 0; k < ftoRowsToEmit.length; k++) {
-        ftoEntry = ftoRowsToEmit[k];
-        var isFirstPanchayatRow = j === 0 && k === 0;
-        var isFirstExpRow = k === 0;
-
-        var ftoNoCellValue = ftoEntry
-          ? toHyperlinkOrText(ftoEntry.ftoNo, ftoEntry.ftoLink)
-          : "";
-        var ftoRefCellValue = ftoEntry ? ftoEntry.referenceNo || "" : "";
-        var ftoAmtCellValue =
-          ftoEntry && ftoEntry.ftoAmount !== ""
-            ? toNumberOrBlank(ftoEntry.ftoAmount, 2)
-            : "";
-
-        var ftoNoDisplayText =
-          ftoNoCellValue && typeof ftoNoCellValue === "object"
-            ? ftoNoCellValue.text || ""
-            : String(ftoNoCellValue || "");
-        var ftoRefDisplayText = String(ftoRefCellValue || "");
-
-        if (ftoNoDisplayText.length > maxFtoNoLen) {
-          maxFtoNoLen = ftoNoDisplayText.length;
-        }
-        if (ftoRefDisplayText.length > maxFtoRefLen) {
-          maxFtoRefLen = ftoRefDisplayText.length;
-        }
-
-        var billNoCellValue = isFirstExpRow
-          ? toHyperlinkOrText(exp.billNo, exp.link)
-          : null;
-
-        var addedRow = worksheet.addRow({
-          sNo: isFirstPanchayatRow ? toNumberOrBlank(panchayat.sNo) : null,
-          panchayatName: isFirstPanchayatRow
-            ? panchayat.panchayatName || ""
-            : null,
-          onMaterial: isFirstPanchayatRow
-            ? toNumberOrBlank(panchayat.onMaterial)
-            : null,
-          panchayatTax: isFirstPanchayatRow
-            ? toNumberOrBlank(panchayat.tax)
-            : null,
-          ftoNo: ftoNoCellValue,
-          ftoRefNo: ftoRefCellValue,
-          ftoAmount: ftoAmtCellValue,
-          workCode: isFirstExpRow ? exp.workCode || "" : null,
-          voucherNo: isFirstExpRow ? exp.voucherNo || "" : null,
-          billNo: billNoCellValue,
-          billDate: isFirstExpRow ? exp.billDate || "" : null,
-          paymentDate: isFirstExpRow ? exp.paymentDate || "" : null,
-          billAmount: isFirstExpRow ? toNumberOrBlank(exp.amount, 2) : null,
-          billTaxes: isFirstExpRow ? toNumberOrBlank(exp.taxes, 2) : null,
-          totalCashPayment: isFirstExpRow
-            ? toNumberOrBlank(exp.totalCashPayment, 2)
-            : null,
-        });
-
-        // Keep all cell values vertically in the middle
-        addedRow.eachCell(function (cell) {
-          cell.alignment = {
-            ...(cell.alignment || {}),
-            vertical: "middle",
-          };
-        });
-
-        ["billNo", "ftoNo"].forEach(function (linkKey) {
-          var linkCell = addedRow.getCell(linkKey);
-          if (
-            linkCell.value &&
-            typeof linkCell.value === "object" &&
-            linkCell.value.hyperlink
-          ) {
-            linkCell.font = {
-              name: "Calibri",
-              size: 11,
-              underline: true,
-              color: { argb: "FF0563C1" },
+        if (col.inserted) {
+          if (col.name === "Voucher No") {
+            const val = detailItem ? String(detailItem.voucherNo) : "";
+            ws[targetCellRef] = {
+              v: val,
+              t: "s",
+              s: createDataCellStyle({
+                bgRgb: groupBgRgb,
+                border: cellBorder,
+                align: "center",
+              }),
+            };
+          } else if (col.name === "Reference No") {
+            const val = detailItem ? String(detailItem.referenceNo) : "";
+            ws[targetCellRef] = {
+              v: val,
+              t: "s",
+              s: createDataCellStyle({
+                bgRgb: groupBgRgb,
+                border: cellBorder,
+                align: "left",
+                wrapText: Boolean(val),
+              }),
+            };
+          } else if (col.name === "Amount") {
+            const rawAmount =
+              detailItem && detailItem.amount !== ""
+                ? Number(detailItem.amount)
+                : "";
+            const isNum =
+              typeof rawAmount === "number" && Number.isFinite(rawAmount);
+            ws[targetCellRef] = {
+              v: isNum ? rawAmount : "",
+              t: isNum ? "n" : "s",
+              ...(isNum ? { z: "#,##0.00" } : {}),
+              s: createDataCellStyle({
+                bgRgb: groupBgRgb,
+                border: cellBorder,
+                align: "right",
+                bold: isNum,
+              }),
             };
           }
-        });
-
-        ["billAmount", "billTaxes", "totalCashPayment", "ftoAmount"].forEach(
-          function (key) {
-            var cell = addedRow.getCell(key);
-            if (typeof cell.value === "number") {
-              cell.numFmt = "#,##0.00";
-            }
-          },
-        );
-      }
-
-      expEndRow = worksheet.rowCount;
-
-      // Vertically merge Expenditure/Bill columns (Cols 8-15) across multi-FTO rows
-      if (expEndRow > expStartRow) {
-        for (colIdx = 8; colIdx <= 15; colIdx++) {
-          worksheet.mergeCells(expStartRow, colIdx, expEndRow, colIdx);
+          return;
         }
-      }
-    }
 
-    panchayatEndRow = worksheet.rowCount;
+        const srcCell =
+          sourceSheet[
+            XLSX.utils.encode_cell({
+              r: sourceRowNumber - 1,
+              c: col.index - 1,
+            })
+          ];
 
-    // Vertically merge & center Panchayat columns (Cols 1-4: S.No, Panchayat Name, On Material, Tax)
-    for (colIdx = 1; colIdx <= 4; colIdx++) {
-      if (panchayatEndRow > panchayatStartRow) {
-        worksheet.mergeCells(
-          panchayatStartRow,
-          colIdx,
-          panchayatEndRow,
-          colIdx,
-        );
-      }
-      worksheet.getCell(panchayatStartRow, colIdx).alignment = {
-        horizontal: "center",
-        vertical: "middle",
-      };
-    }
-  }
-
-  // Adjust FTO No and FTO Reference No column widths based on content
-  worksheet.getColumn("ftoNo").width = Math.min(
-    Math.max(maxFtoNoLen + 4, 32),
-    60,
-  );
-  worksheet.getColumn("ftoRefNo").width = Math.min(
-    Math.max(maxFtoRefLen + 4, 22),
-    50,
-  );
-
-  // Diagnostic check if no data rows were added
-  if (worksheet.rowCount <= 1) {
-    logger.warn("No data rows added. Inspect sample inputs below:");
-    logger.log("financialData[0]:", financialData[0]);
-    logger.log("ftoData[0]:", ftoData[0]);
-  }
-
-  // Step 4: Save / Download
-  if (typeof window === "undefined") {
-    var resolvedOutputPath = path.resolve(outputFileName);
-    fs.mkdirSync(path.dirname(resolvedOutputPath), { recursive: true });
-    workbook.xlsx
-      .writeFile(resolvedOutputPath)
-      .then(function () {
-        if (callback) {
-          callback(null, resolvedOutputPath);
+        if (!isFirstInGroup) {
+          ws[targetCellRef] = {
+            v: "",
+            t: "s",
+            s: createDataCellStyle({
+              bgRgb: groupBgRgb,
+              border: cellBorder,
+              align: "center",
+            }),
+          };
+          return;
         }
-      })
-      .catch(function (err) {
-        if (callback) {
-          callback(err);
-        }
-      });
-  } else {
-    workbook.xlsx
-      .writeBuffer()
-      .then(function (buffer) {
-        var blob = new Blob([buffer], {
-          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        });
-        var url = window.URL.createObjectURL(blob);
-        var a = document.createElement("a");
-        a.href = url;
-        a.download = outputFileName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
 
-        if (callback) {
-          callback(null, outputFileName);
-        }
-      })
-      .catch(function (err) {
-        if (callback) {
-          callback(err);
-        }
-      });
-  }
-}
+        const { text: rawText, url: rawUrl } = extractCellTextAndUrl(srcCell);
+        const hasLink = Boolean(rawText && rawUrl);
+        const cleanedNumStr = String(rawText).replace(/,/g, "").trim();
+        const isAmountCol = /amount/i.test(col.name);
+        const numericVal =
+          rawText !== "" && !Number.isNaN(Number(cleanedNumStr))
+            ? Number(cleanedNumStr)
+            : null;
 
-function runMergeFromFiles(outputFileName) {
-  try {
-    var financialRaw = fs.readFileSync(financialFilePath, "utf8");
-    var ftoRaw = fs.readFileSync(ftoFilePath, "utf8");
-
-    var financialJson = JSON.parse(financialRaw);
-    var ftoJson = JSON.parse(ftoRaw);
-
-    mergeAndExportWithExcelJS(
-      financialJson,
-      ftoJson,
-      outputFileName,
-      function (err, file) {
-        if (err) {
-          console.error("Export failed:", err);
+        if (col.name === "FTO No.") {
+          ws[targetCellRef] = {
+            v: rawText,
+            t: "s",
+            ...(hasLink
+              ? {
+                  l: {
+                    Target: rawUrl,
+                    Tooltip: `Open FTO ${rawText} in MGNREGA portal`,
+                  },
+                }
+              : {}),
+            s: createDataCellStyle({
+              bgRgb: groupBgRgb,
+              border: cellBorder,
+              align: "center",
+              bold: true,
+              underline: hasLink,
+              colorRgb: hasLink ? "0563C1" : "1E293B",
+            }),
+          };
+        } else if (
+          !hasLink &&
+          numericVal !== null &&
+          Number.isFinite(numericVal)
+        ) {
+          ws[targetCellRef] = {
+            v: numericVal,
+            t: "n",
+            ...(isAmountCol ? { z: "#,##0.00" } : {}),
+            s: createDataCellStyle({
+              bgRgb: groupBgRgb,
+              border: cellBorder,
+              align: isAmountCol ? "right" : "center",
+              bold: isAmountCol || col.name === "SNo",
+            }),
+          };
         } else {
-          console.log("Exported successfully:", file);
+          ws[targetCellRef] = {
+            v: rawText,
+            t: "s",
+            s: createDataCellStyle({
+              bgRgb: groupBgRgb,
+              border: cellBorder,
+              align: "center",
+              bold: col.name === "SNo",
+            }),
+          };
         }
-      },
+      });
+    });
+
+    const groupEndRowIdx = targetRowNumber - 2;
+    if (groupEndRowIdx > groupStartRowIdx) {
+      outputColumns.forEach((col, cIdx) => {
+        if (!col.inserted) {
+          merges.push({
+            s: { r: groupStartRowIdx, c: cIdx },
+            e: { r: groupEndRowIdx, c: cIdx },
+          });
+        }
+      });
+    }
+  }
+
+  // 4. Set Column Widths
+  const sourceColsMeta = sourceSheet["!cols"] || [];
+  const cols = outputColumns.map((col) => {
+    if (col.inserted) {
+      return { wch: config.columnWidths[col.name] || 20 };
+    }
+    const srcCol = sourceColsMeta[col.index - 1];
+    if (srcCol?.wch) return { wch: Math.max(srcCol.wch, 14) };
+    if (srcCol?.wpx) return { wpx: srcCol.wpx };
+    return { wch: 18 };
+  });
+
+  const lastRowIdx = Math.max(targetRowNumber - 2, 0);
+  const lastColIdx = Math.max(outputColumns.length - 1, 0);
+
+  ws["!ref"] = XLSX.utils.encode_range({
+    s: { r: 0, c: 0 },
+    e: { r: lastRowIdx, c: lastColIdx },
+  });
+
+  if (merges.length > 0) {
+    ws["!merges"] = merges;
+  }
+
+  if (cols.length > 0) {
+    ws["!cols"] = cols;
+  }
+
+  if (rowHeights.length > 0) {
+    ws["!rows"] = rowHeights;
+  }
+
+  // 5. Freeze Header Row
+  ws["!views"] = [
+    {
+      state: "frozen",
+      xSplit: 0,
+      ySplit: 1,
+      topLeftCell: "A2",
+      activePane: "bottomLeft",
+    },
+  ];
+
+  return ws;
+}
+
+export async function mergeExcel() {
+  try {
+    const outputFile = getFinalReportFileDetails(SHEET_NAME);
+    fs.mkdirSync(path.dirname(outputFile), { recursive: true });
+
+    const jsonData = JSON.parse(fs.readFileSync(JSON_FILE, "utf8"));
+    const lookup = createLookup(jsonData);
+
+    const sourceWorkbook = XLSX.readFile(EXCEL_FILE, {
+      cellStyles: true,
+      cellNF: true,
+    });
+    const sourceSheet = sourceWorkbook.Sheets[sourceWorkbook.SheetNames[0]];
+
+    const ws = buildSheetJsWorksheet(sourceSheet, lookup);
+
+    const fileExists = fs.existsSync(outputFile);
+    const wb = fileExists
+      ? XLSX.readFile(outputFile, {
+          cellStyles: true,
+          cellNF: true,
+        })
+      : XLSX.utils.book_new();
+
+    if (wb.SheetNames.includes(SHEET_NAME)) {
+      wb.Sheets[SHEET_NAME] = ws;
+    } else {
+      XLSX.utils.book_append_sheet(wb, ws, SHEET_NAME);
+    }
+
+    XLSX.writeFile(wb, outputFile);
+    logger.info(
+      `File ${fileExists ? "updated" : "created"}: [${outputFile}] (sheet: [${SHEET_NAME}])`,
     );
-  } catch (err) {
-    logger.error("Failed to read or parse input JSON files:", err);
+    return outputFile;
+  } catch (error) {
+    logger.error(`Failed to merge Excel report: ${error.message}`);
+    throw error;
   }
 }
 
-runMergeFromFiles(finalReportFile);
+mergeExcel().catch((err) => {
+  logger.error(err);
+  process.exitCode = 1;
+});

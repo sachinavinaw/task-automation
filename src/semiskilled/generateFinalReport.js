@@ -1,15 +1,17 @@
 import XLSX from "xlsx-js-style";
-import dayjs from "dayjs";
 import fs from "fs";
 import path from "path";
-import { DATE_FORMAT } from "../../config/config.js";
 
+import { FINAL_REPORT_FILE_DETAILS } from "../../config/config.js";
 import {
   getExcelDir,
-  getFinalReportDir,
   getJSONDir,
+  getFinalReportFileDetails,
 } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
+
+const SHEET_NAME = FINAL_REPORT_FILE_DETAILS.REQUIRED_SHEETS[2];
+
 /**
  * Extracts FTO-level rows (and the Total row) from SemiSkilledList_FTO_Report.xlsx
  * keyed by FTO No. so they can be merged with transaction details on a single sheet.
@@ -71,10 +73,14 @@ const parseFtoReportLookup = (ftoReportFilePath) => {
 };
 
 /**
- * Generates a single-sheet Excel report merging FTO Report summary columns
- * (with preserved FTO hyperlinks and vertical grouping) and clubbed FTO Transaction Details.
+ * Generates/updates the Excel report merging FTO Report summary columns
+ * (with preserved FTO hyperlinks and vertical grouping) and clubbed FTO Transaction Details
+ * into the configured sheet.
  */
 export const mergeExcel = () => {
+  const outputFile = getFinalReportFileDetails(SHEET_NAME);
+  fs.mkdirSync(path.dirname(outputFile), { recursive: true });
+
   const inputJsonPath = path.join(
     getJSONDir(),
     "SemiSkilledList_FTO_Report_With_Details.json",
@@ -84,13 +90,7 @@ export const mergeExcel = () => {
     "SemiSkilledList_FTO_Report.xlsx",
   );
 
-  const finalReportDir = getFinalReportDir();
-  fs.mkdirSync(finalReportDir, { recursive: true });
-
-  const finalReportFile = path.join(
-    finalReportDir,
-    `${dayjs().format(DATE_FORMAT)}-SemiSkilledList_FTO_Report_With_Panchayat_Details.xlsx`,
-  );
+  const fileExists = fs.existsSync(outputFile);
 
   const { byFtoNo, totalRow } = parseFtoReportLookup(ftoReportFilePath);
   const ftoRecords = JSON.parse(fs.readFileSync(inputJsonPath, "utf-8"));
@@ -548,11 +548,20 @@ export const mergeExcel = () => {
   // Freeze header row and first 4 columns (up to FTO No.) so FTO No. stays visible while scrolling right
   ws["!views"] = [{ state: "frozen", xSplit: 4, ySplit: 1 }];
 
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Consolidated FTO Report");
+  const wb = fileExists
+    ? XLSX.readFile(outputFile, { cellStyles: true, cellNF: true })
+    : XLSX.utils.book_new();
 
-  XLSX.writeFile(wb, finalReportFile);
-  logger.info(`File created: [${finalReportFile}]`);
+  if (!wb.SheetNames.includes(SHEET_NAME)) {
+    XLSX.utils.book_append_sheet(wb, ws, SHEET_NAME);
+  } else {
+    wb.Sheets[SHEET_NAME] = ws;
+  }
 
-  return finalReportFile;
+  XLSX.writeFile(wb, outputFile);
+  logger.info(
+    `File ${fileExists ? "updated" : "created"}: [${outputFile}] (sheet: [${SHEET_NAME}])`,
+  );
+
+  return outputFile;
 };

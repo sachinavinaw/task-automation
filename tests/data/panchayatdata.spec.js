@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 
 import { ACTIVE_FTO_REPORT, WEBLINKS } from "../../config/config.js";
-import { getExcelDir } from "../../utils/pathUtils.js";
+import { getExcelDir, getMasterDataDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
 const targetFinancialYear = ACTIVE_FTO_REPORT.FINACIAL_YEAR;
@@ -230,8 +230,9 @@ test("[SEMISKILLED] Prepare panchayats JSON across blocks", async ({
   const safeDistrictName = (targetDistrictName || "all_blocks")
     .trim()
     .replace(/[\\/:*?"<>|]/g, "_");
-  const jsonOutputDir = path.join(getExcelDir(), "panchayats");
+  const jsonOutputDir = getMasterDataDir();
   fs.mkdirSync(jsonOutputDir, { recursive: true });
+
   const panchayatJsonPath = path.join(
     jsonOutputDir,
     `${safeDistrictName}_panchayats.json`,

@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 
 import {
+  ACTIVE_DIR,
   ACTIVE_DATA_DIR,
   ACTIVE_FTO_REPORT,
   DATE_FORMAT,
@@ -43,4 +44,11 @@ export const getFinalReportFileDetails = (sheetName) => {
   );
 
   return outputFile;
+};
+
+export const getMasterDataDir = () => {
+  const masterDataDir = path.join(ACTIVE_DIR, "data", "master");
+  fs.mkdirSync(masterDataDir, { recursive: true });
+
+  return masterDataDir;
 };

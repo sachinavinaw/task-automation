@@ -1,5 +1,5 @@
-import { getBlockPanchayatDetails } from "./utils/masterDataUtils.js";
+import { getMasterDataDir } from "./utils/pathUtils.js";
 
 // console.log(getBlockPanchayatDetails("NAUTAN"));
 
-console.log(getBlockPanchayatDetails("0512016"));
+console.log(getMasterDataDir());

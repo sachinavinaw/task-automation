@@ -2,7 +2,7 @@ import { test } from "@playwright/test";
 import fs from "fs";
 import path from "path";
 import { ACTIVE_FTO_REPORT } from "../../config/config.js";
-import { getJSONDir } from "../../utils/pathUtils.js";
+import { getJSONDir, getMasterDataDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
@@ -18,7 +18,8 @@ test.only("[SEMISKILLED] Fetch FTO Transaction Details from FTO links", async ({
 
   const jsonFile = path.join(jsonDir, "SemiSkilledList_FTO_Report.json");
   const workersDetailsFile = path.join(
-    jsonDir,
+    getMasterDataDir(),
+    "workers",
     `${targetBlockName}_workers_details.json`,
   );
   const outputFile = path.join(
@@ -27,8 +28,10 @@ test.only("[SEMISKILLED] Fetch FTO Transaction Details from FTO links", async ({
   );
 
   // Read workersDetailsFile to enrich FTO transactions with panchayatName and panchayatCode
-  const workerDetails = JSON.parse(fs.readFileSync(workersDetailsFile, "utf8"));
-
+  const workersDetails = JSON.parse(
+    fs.readFileSync(workersDetailsFile, "utf8"),
+  );
+  const workerDetails = workersDetails.details;
   const records = JSON.parse(fs.readFileSync(jsonFile, "utf8"));
 
   const CHUNK_SIZE = 10;

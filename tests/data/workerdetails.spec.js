@@ -95,12 +95,21 @@ function buildBlockPayload(
   workersData = [],
 ) {
   const firstRow = workersData[0] || {};
+  const details = workersData.map(
+    ({
+      blockCode: _removedBlockCode,
+      stateCode: _removedStateCode,
+      districtCode: _removedDistrictCode,
+      ...rest
+    }) => rest,
+  );
+
   return {
     stateCode: firstRow.stateCode || "",
     districtCode: firstRow.districtCode || "",
     blockCode: firstRow.blockCode || fallbackBlockCode || "",
     blockName: blockLabel,
-    details: workersData,
+    details,
   };
 }
 

@@ -1,9 +1,14 @@
+import fs from "fs";
+import path from "path";
 import { logger } from "../../utils/logger.js";
-import { buildReportPaths } from "../../utils/pathUtils.js";
+import { ACTIVE_FTO_REPORT } from "../../config/config.js";
+import { buildReportPaths, getMasterDataDir } from "../../utils/pathUtils.js";
 import { runPlaywrightTest } from "../../utils/testUtils.js";
 import { getEpasedTime } from "../../utils/timeUtils.js";
 import { convertFTOExcelToJson } from "../../utils/excelUtils.js";
 import { mergeExcel } from "./generateFinalReport.js";
+
+const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
 
 // Step-1: Create FTO_Report.xlsx by block name
 function downloadFTOReportInExcel() {
@@ -27,6 +32,26 @@ function convertFTOExcelToJsonFile() {
 
 // Step-3: Download workers list for block
 function downloadWorkersDetails() {
+  const safeBlockName = String(targetBlockName || "")
+    .trim()
+    .replace(/[\\/:*?"<>|]/g, "_");
+  const masterDataFilePath = path.join(
+    getMasterDataDir(),
+    "workers",
+    `${safeBlockName}_workers_details.json`,
+  );
+
+  if (fs.existsSync(masterDataFilePath)) {
+    logger.info(
+      `Step-3 skipped: Master data file already exists at [${masterDataFilePath}]`,
+    );
+    return true;
+  }
+
+  logger.info(
+    `Master data file not found at [${masterDataFilePath}]. Running workers details test...`,
+  );
+
   return runPlaywrightTest({
     specFile: "tests/semiskilled/panchayats.spec.js",
     grepPattern: "\\[SEMISKILLED\\].*Download workers details",
@@ -43,7 +68,7 @@ function downloadFtoTransactionDetails() {
     grepPattern:
       "\\[SEMISKILLED\\].*Fetch FTO Transaction Details from FTO links",
     startMessage:
-      "Step-4 started: Downloading workers list by block name (panchayats.spec.js)",
+      "Step-4 started: Downloading workers list by block name (ftopanchayatref.spec.js)",
     completeMessage: "Step-4 completed: FTO report Excel downloaded",
   });
 }

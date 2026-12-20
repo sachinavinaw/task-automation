@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 
 import { ACTIVE_FTO_REPORT, WEBLINKS } from "../../config/config.js";
-import { getJSONDir } from "../../utils/pathUtils.js";
+import { getJSONDir, getMasterDataDir } from "../../utils/pathUtils.js";
 import { logger } from "../../utils/logger.js";
 
 const targetBlockName = ACTIVE_FTO_REPORT.BLOCK_NAME;
@@ -350,9 +350,28 @@ test("[SEMISKILLED] Download workers details", async ({ page }) => {
       ),
     );
 
+  const firstRow = workersData[0] || {};
+  const details = workersData.map(
+    ({
+      stateCode: _removedStateCode,
+      districtCode: _removedDistrictCode,
+      blockCode: _removedBlockCode,
+      ...rest
+    }) => rest,
+  );
+
+  const workersPayload = {
+    stateCode: firstRow.stateCode || "",
+    districtCode: firstRow.districtCode || "",
+    blockCode: firstRow.blockCode || blockCode || "",
+    blockName: targetBlockName,
+    details,
+  };
+
   // Save to <targetBlockName>_workers_details.json
-  const outputDir = getJSONDir();
+  const outputDir = path.join(getMasterDataDir(), "workers");
   fs.mkdirSync(outputDir, { recursive: true });
+
   const outputFilePath = path.join(
     outputDir,
     `${safeBlockName}_workers_details.json`,
@@ -360,11 +379,11 @@ test("[SEMISKILLED] Download workers details", async ({ page }) => {
 
   fs.writeFileSync(
     outputFilePath,
-    JSON.stringify(workersData, null, 2),
+    JSON.stringify(workersPayload, null, 2),
     "utf-8",
   );
   logger.info(
-    `Saved ${workersData.length} worker records to JSON file: [${outputFilePath}]`,
+    `Saved ${details.length} worker records to JSON file: [${outputFilePath}]`,
   );
 
   await page.pause();
